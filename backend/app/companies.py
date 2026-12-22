@@ -1,13 +1,12 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel, StringConstraints
 
-from app.auth import SupabaseDep, get_user_id
+from app.auth import SupabaseDep, UserDep
 
 router = APIRouter(prefix="/companies", tags=["empresas"])
-UserIdDep = Annotated[str, Depends(get_user_id)]
 
 
 class NewCompany(BaseModel):
@@ -25,21 +24,21 @@ class Company(BaseModel):
 
 
 @router.post("", status_code=201, response_model=Company)
-def create_company(body: NewCompany, user_id: UserIdDep, supabase: SupabaseDep) -> dict:
+def create_company(body: NewCompany, user: UserDep, supabase: SupabaseDep) -> dict:
     """Quien la crea queda como administrador."""
     return (
-        supabase.rpc("create_company", {"p_name": body.name, "p_user_id": user_id})
+        supabase.rpc("create_company", {"p_name": body.name, "p_user_id": user.id})
         .execute()
         .data[0]
     )
 
 
 @router.get("", response_model=list[Company])
-def list_companies(user_id: UserIdDep, supabase: SupabaseDep) -> list[dict]:
+def list_companies(user: UserDep, supabase: SupabaseDep) -> list[dict]:
     rows = (
         supabase.table("company_members")
         .select("companies(id, name)")
-        .eq("user_id", user_id)
+        .eq("user_id", user.id)
         .order("created_at")
         .execute()
         .data

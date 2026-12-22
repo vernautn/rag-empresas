@@ -13,15 +13,22 @@ SupabaseDep = Annotated[Client, Depends(get_supabase)]
 
 
 @dataclass(frozen=True)
+class User:
+    id: str
+    confirmed_email: str | None
+
+
+@dataclass(frozen=True)
 class Membership:
     company_id: str
     user_id: str
+    is_admin: bool
 
 
-def get_user_id(
+def get_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     supabase: SupabaseDep,
-) -> str:
+) -> User:
     unauthorized = HTTPException(
         401, "Sesión inválida o vencida", headers={"WWW-Authenticate": "Bearer"}
     )
@@ -35,19 +42,23 @@ def get_user_id(
         raise unauthorized from error
     if response is None:
         raise unauthorized
-    return response.user.id
+    user = response.user
+    # Un correo sin confirmar no prueba que sea de esa persona.
+    confirmed = user.email.lower() if user.email and user.email_confirmed_at else None
+    return User(id=user.id, confirmed_email=confirmed)
+
+
+UserDep = Annotated[User, Depends(get_user)]
 
 
 def get_membership(
-    company_id: UUID,
-    user_id: Annotated[str, Depends(get_user_id)],
-    supabase: SupabaseDep,
+    company_id: UUID, user: UserDep, supabase: SupabaseDep
 ) -> Membership:
     rows = (
         supabase.table("company_members")
-        .select("company_id")
+        .select("role")
         .eq("company_id", str(company_id))
-        .eq("user_id", user_id)
+        .eq("user_id", user.id)
         .limit(1)
         .execute()
         .data
@@ -55,7 +66,20 @@ def get_membership(
     if not rows:
         # 404 y no 403, para no revelar qué empresas existen.
         raise HTTPException(404, "Empresa no encontrada")
-    return Membership(company_id=str(company_id), user_id=user_id)
+    return Membership(
+        company_id=str(company_id),
+        user_id=user.id,
+        is_admin=rows[0]["role"] == "admin",
+    )
 
 
 MembershipDep = Annotated[Membership, Depends(get_membership)]
+
+
+def get_admin(membership: MembershipDep) -> Membership:
+    if not membership.is_admin:
+        raise HTTPException(403, "Solo un administrador de la empresa puede hacer esto")
+    return membership
+
+
+AdminDep = Annotated[Membership, Depends(get_admin)]

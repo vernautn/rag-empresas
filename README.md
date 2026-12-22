@@ -2,7 +2,7 @@
 
 Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: funciona en local, con login, alta de empresa, subida de documentos y preguntas con sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Faltan invitar usuarios a una empresa, borrar documentos, recuperar la contraseña y publicarlo en internet.
+> Estado: funciona en local, con login, alta de empresa, invitaciones, subida y borrado de documentos y preguntas con sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Faltan guardar los chats (se pierden al recargar y cada pregunta se responde por separado), recuperar la contraseña y publicarlo en internet.
 
 ## Stack
 
@@ -33,7 +33,17 @@ API en http://localhost:8000 y documentación en http://localhost:8000/docs.
 | `GET /companies` | Lista las empresas del usuario |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano |
 | `GET /companies/{company_id}/documents` | Lista los documentos y su estado |
+| `DELETE /companies/{company_id}/documents/{document_id}` | Borra un documento; solo quien lo subió o un administrador |
 | `POST /companies/{company_id}/questions` | Responde una pregunta con los documentos de la empresa |
+| `GET /companies/{company_id}/people` | Lista los miembros y, a los administradores, las invitaciones pendientes |
+| `POST /companies/{company_id}/invitations` | Invita a un correo (administradores) |
+| `DELETE /companies/{company_id}/invitations/{invitation_id}` | Cancela una invitación (administradores) |
+| `DELETE /companies/{company_id}/members/{user_id}` | Quita a un miembro (administradores) |
+| `GET /invitations` | Lista las invitaciones que recibió el usuario |
+| `POST /invitations/{invitation_id}/accept` | Acepta una invitación y suma al usuario como miembro |
+| `DELETE /invitations/{invitation_id}` | Rechaza una invitación |
+
+Las invitaciones no envían correos: la persona la ve al ingresar con ese mismo correo, ya confirmado.
 
 Todas requieren `Authorization: Bearer <token de Supabase>`. Las que llevan `company_id`, además, que el usuario sea miembro de esa empresa.
 

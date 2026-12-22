@@ -100,6 +100,9 @@ class FakeQuery:
                     "created_at": datetime.now(UTC).isoformat(),
                 }
                 new = [defaults | row for row in new]
+            if self.name == "company_invitations":
+                company = {"name": "Empresa"}
+                new = [{"id": str(uuid4()), "companies": company} | row for row in new]
             rows.extend(new)
             return SimpleNamespace(data=[dict(row) for row in new])
 
@@ -114,11 +117,14 @@ class FakeQuery:
         return SimpleNamespace(data=[dict(row) for row in found])
 
 
-def make_member(company_id: str, user_id: str, name: str) -> dict:
+def make_member(
+    company_id: str, user_id: str, name: str, role: str = "admin"
+) -> dict:
     """Fila de company_members con la empresa incluida, como la devuelve el join."""
     return {
         "company_id": company_id,
         "user_id": user_id,
+        "role": role,
         "companies": {"id": company_id, "name": name},
     }
 
@@ -130,14 +136,18 @@ class FakeSupabase:
         self.users = users
         self.tables: dict[str, list[dict]] = {
             "company_members": [make_member(c, u, "Empresa") for c, u in members],
+            "company_invitations": [],
             "documents": [],
             "document_chunks": [],
         }
+        self.unconfirmed: set[str] = set()
         self.files: dict[str, bytes] = {}
         self.failures: set[tuple[str, str]] = set()
         self.auth = SimpleNamespace(get_user=self._get_user)
         self.storage = SimpleNamespace(
-            from_=lambda _bucket: SimpleNamespace(upload=self._upload)
+            from_=lambda _bucket: SimpleNamespace(
+                upload=self._upload, remove=self._remove
+            )
         )
 
     def table(self, name: str) -> FakeQuery:
@@ -148,6 +158,34 @@ class FakeSupabase:
             row = make_member(str(uuid4()), params["p_user_id"], params["p_name"])
             self.tables["company_members"].append(row)
             data = [row["companies"]]
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
+        if name == "list_company_people":
+            data = [
+                {
+                    "user_id": m["user_id"],
+                    "email": self._email(m["user_id"]),
+                    "role": m["role"],
+                }
+                for m in self.tables["company_members"]
+                if m["company_id"] == params["p_company_id"]
+            ]
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
+        if name == "accept_company_invitation":
+            deleted = (
+                self.table("company_invitations")
+                .delete()
+                .eq("id", params["p_invitation_id"])
+                .eq("email", params["p_email"])
+                .execute()
+                .data
+            )
+            data = []
+            for row in deleted:
+                member = make_member(
+                    row["company_id"], params["p_user_id"], "Empresa", "member"
+                )
+                self.tables["company_members"].append(member)
+                data.append(member["companies"])
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         assert name == "match_document_chunks"
         ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
@@ -167,12 +205,27 @@ class FakeSupabase:
     def _get_user(self, token: str) -> SimpleNamespace:
         if token not in self.users:
             raise AuthApiError("invalid JWT", 403, "bad_jwt")
-        return SimpleNamespace(user=SimpleNamespace(id=self.users[token]))
+        user_id = self.users[token]
+        confirmed = None if user_id in self.unconfirmed else "2026-01-01"
+        return SimpleNamespace(
+            user=SimpleNamespace(
+                id=user_id, email=self._email(user_id), email_confirmed_at=confirmed
+            )
+        )
+
+    def _email(self, user_id: str) -> str:
+        return f"{user_id[-1]}@example.com"
 
     def _upload(self, path: str, content: bytes, _options: dict) -> None:
         if ("storage", "upload") in self.failures:
             raise RuntimeError("falla simulada")
         self.files[path] = content
+
+    def _remove(self, paths: list[str]) -> None:
+        if ("storage", "remove") in self.failures:
+            raise RuntimeError("falla simulada")
+        for path in paths:
+            self.files.pop(path, None)
 
 
 class FakeAI:

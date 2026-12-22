@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from supabase import Client
 
 from app.ai import AIDep, AIError, GeminiAI
-from app.auth import MembershipDep, SupabaseDep
+from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_text
 from app.extraction import EXTENSIONS, ExtractionError, detect_type, extract_pages
 
@@ -18,7 +18,9 @@ router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos
 BUCKET = "documents"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 INSERT_BATCH = 500
-COLUMNS = "id, filename, mime_type, size_bytes, status, error_message, created_at"
+COLUMNS = (
+    "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by"
+)
 
 
 class Document(BaseModel):
@@ -29,6 +31,7 @@ class Document(BaseModel):
     status: Literal["pending", "processing", "ready", "failed"]
     error_message: str | None
     created_at: datetime
+    can_delete: bool
 
 
 @router.post("", status_code=202, response_model=Document)
@@ -83,7 +86,7 @@ def upload_document(
     background_tasks.add_task(
         process_document, supabase, ai, document, content
     )
-    return document
+    return _for_user(document, membership)
 
 
 @router.get("", response_model=list[Document])
@@ -93,7 +96,7 @@ def list_documents(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[dict]:
-    return (
+    documents = (
         supabase.table("documents")
         .select(COLUMNS)
         .eq("company_id", membership.company_id)
@@ -102,6 +105,41 @@ def list_documents(
         .execute()
         .data
     )
+    return [_for_user(document, membership) for document in documents]
+
+
+@router.delete("/{document_id}", status_code=204)
+def delete_document(
+    document_id: UUID, membership: MembershipDep, supabase: SupabaseDep
+) -> None:
+    rows = (
+        supabase.table("documents")
+        .select("storage_path, uploaded_by")
+        .eq("id", str(document_id))
+        .eq("company_id", membership.company_id)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(404, "Documento no encontrado")
+    if not _can_delete(rows[0], membership):
+        raise HTTPException(403, "Solo puede borrarlo quien lo subió o un administrador")
+    # Primero el archivo: si falla, el documento sigue en la lista y se puede reintentar.
+    try:
+        supabase.storage.from_(BUCKET).remove([rows[0]["storage_path"]])
+    except Exception as error:
+        logger.exception("No se pudo borrar el archivo de %s", document_id)
+        raise HTTPException(502, "No se pudo borrar el archivo. Probá de nuevo.") from error
+    # Los fragmentos se borran en cascada.
+    supabase.table("documents").delete().eq("id", str(document_id)).execute()
+
+
+def _can_delete(document: dict, membership: Membership) -> bool:
+    return membership.is_admin or document["uploaded_by"] == membership.user_id
+
+
+def _for_user(document: dict, membership: Membership) -> dict:
+    return document | {"can_delete": _can_delete(document, membership)}
 
 
 def process_document(

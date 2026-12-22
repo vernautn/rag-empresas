@@ -3,8 +3,8 @@ from fastapi.testclient import TestClient
 
 from app import documents
 from app.ai import AIError
-from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, COMPANY_B
-from tests.helpers import FakeAI, FakeSupabase, make_image, make_pdf
+from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, COMPANY_B, USER_B
+from tests.helpers import FakeAI, FakeSupabase, make_image, make_member, make_pdf
 
 URL_A = f"/companies/{COMPANY_A}/documents"
 
@@ -108,3 +108,29 @@ def test_ai_failure_marks_document_as_failed(
     document = db.tables["documents"][0]
     assert (document["status"], document["error_message"]) == ("failed", "IA saturada")
     assert db.tables["document_chunks"] == []
+
+
+def test_delete_removes_file_and_document(client: TestClient, db: FakeSupabase) -> None:
+    url = f"{URL_A}/{upload(client, 'a.txt', b'hola').json()['id']}"
+    db.failures.add(("storage", "remove"))
+    assert client.delete(url, headers=AUTH_A).status_code == 502
+    assert len(db.tables["documents"]) == 1
+
+    db.failures.clear()
+    assert client.delete(url, headers=AUTH_A).status_code == 204
+    assert (db.tables["documents"], db.files) == ([], {})
+    assert client.delete(url, headers=AUTH_A).status_code == 404
+
+
+def test_only_uploader_or_admin_can_delete(client: TestClient, db: FakeSupabase) -> None:
+    from_admin = upload(client, "a.txt", b"hola").json()["id"]
+    # Otra empresa: ni siquiera sabe que existe.
+    other = f"/companies/{COMPANY_B}/documents/{from_admin}"
+    assert client.delete(other, headers=AUTH_B).status_code == 404
+
+    db.tables["company_members"].append(make_member(COMPANY_A, USER_B, "A", "member"))
+    own = upload(client, "b.txt", b"hola", AUTH_B).json()["id"]
+    listed = client.get(URL_A, headers=AUTH_B).json()
+    assert {d["id"]: d["can_delete"] for d in listed} == {from_admin: False, own: True}
+    assert client.delete(f"{URL_A}/{from_admin}", headers=AUTH_B).status_code == 403
+    assert client.delete(f"{URL_A}/{own}", headers=AUTH_B).status_code == 204
