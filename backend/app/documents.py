@@ -1,0 +1,144 @@
+import logging
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile
+from pydantic import BaseModel
+from supabase import Client
+
+from app.auth import MembershipDep, SupabaseDep
+from app.chunking import split_text
+from app.extraction import PDF, ExtractionError, detect_type, extract_pages
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos"])
+
+BUCKET = "documents"
+MAX_FILE_BYTES = 20 * 1024 * 1024
+INSERT_BATCH = 500
+COLUMNS = "id, filename, mime_type, size_bytes, status, error_message, created_at"
+
+
+class Document(BaseModel):
+    id: UUID
+    filename: str
+    mime_type: str
+    size_bytes: int
+    status: Literal["pending", "processing", "ready", "failed"]
+    error_message: str | None
+    created_at: datetime
+
+
+@router.post("", status_code=202, response_model=Document)
+def upload_document(
+    file: UploadFile,
+    membership: MembershipDep,
+    supabase: SupabaseDep,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    filename = (file.filename or "").replace("\\", "/").rpartition("/")[2]
+    filename = filename.replace("\x00", "").strip()
+    if not filename or len(filename) > 255:
+        raise HTTPException(422, "El nombre del archivo no es válido")
+
+    content = file.file.read(MAX_FILE_BYTES + 1)
+    if not content:
+        raise HTTPException(422, "El archivo está vacío")
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "El archivo supera el máximo de 20 MB")
+    mime_type = detect_type(filename, content)
+    if mime_type is None:
+        raise HTTPException(415, "Solo se aceptan archivos TXT y PDF válidos")
+
+    document_id = str(uuid4())
+    extension = "pdf" if mime_type == PDF else "txt"
+    storage_path = f"{membership.company_id}/{document_id}.{extension}"
+    document = (
+        supabase.table("documents")
+        .insert(
+            {
+                "id": document_id,
+                "company_id": membership.company_id,
+                "uploaded_by": membership.user_id,
+                "filename": filename,
+                "mime_type": mime_type,
+                "size_bytes": len(content),
+                "storage_path": storage_path,
+            }
+        )
+        .execute()
+        .data[0]
+    )
+    try:
+        supabase.storage.from_(BUCKET).upload(
+            storage_path, content, {"content-type": mime_type}
+        )
+    except Exception as error:
+        logger.exception("No se pudo guardar el documento %s", document_id)
+        supabase.table("documents").delete().eq("id", document_id).execute()
+        raise HTTPException(502, "No se pudo guardar el archivo") from error
+
+    background_tasks.add_task(
+        process_document, supabase, document_id, membership.company_id, content, mime_type
+    )
+    return document
+
+
+@router.get("", response_model=list[Document])
+def list_documents(
+    membership: MembershipDep,
+    supabase: SupabaseDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[dict]:
+    return (
+        supabase.table("documents")
+        .select(COLUMNS)
+        .eq("company_id", membership.company_id)
+        .order("created_at", desc=True)
+        .range(offset, offset + limit - 1)
+        .execute()
+        .data
+    )
+
+
+def process_document(
+    supabase: Client, document_id: str, company_id: str, content: bytes, mime_type: str
+) -> None:
+    """Extrae el texto y guarda los fragmentos. Siempre intenta dejar un estado final."""
+
+    def set_status(status: str, error_message: str | None = None) -> None:
+        supabase.table("documents").update(
+            {"status": status, "error_message": error_message}
+        ).eq("id", document_id).execute()
+
+    try:
+        set_status("processing")
+        chunks = [
+            (page.number, chunk)
+            for page in extract_pages(content, mime_type)
+            for chunk in split_text(page.text)
+        ]
+        rows = [
+            {
+                "document_id": document_id,
+                "company_id": company_id,
+                "chunk_index": index,
+                "page_number": page_number,
+                "content": chunk,
+            }
+            for index, (page_number, chunk) in enumerate(chunks)
+        ]
+        for start in range(0, len(rows), INSERT_BATCH):
+            supabase.table("document_chunks").insert(
+                rows[start : start + INSERT_BATCH]
+            ).execute()
+        set_status("ready")
+    except ExtractionError as error:
+        set_status("failed", str(error))
+    except Exception:
+        logger.exception("Falló el procesamiento del documento %s", document_id)
+        # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
+        set_status("failed", "Error interno al procesar el documento.")
+        supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
