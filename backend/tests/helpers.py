@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
+from io import BytesIO
 from types import SimpleNamespace
 
+from PIL import Image
 from supabase import AuthApiError
 
 from app.ai import Answer
@@ -36,6 +38,15 @@ def make_pdf(*page_texts: str) -> bytes:
         f"startxref\n{xref}\n%%EOF\n"
     ).encode()
     return pdf
+
+
+def make_image(
+    image_format: str = "PNG", size: tuple[int, int] = (40, 20), **options
+) -> bytes:
+    """Imagen lisa. Con formato PDF, equivale a una página escaneada."""
+    output = BytesIO()
+    Image.new("RGB", size, "white").save(output, image_format, **options)
+    return output.getvalue()
 
 
 class FakeQuery:
@@ -153,11 +164,16 @@ class FakeAI:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.sources = [1]
+        self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
 
     def embed_documents(self, _title: str, texts: list[str]) -> list[list[float]]:
         self._maybe_fail()
         return [[1.0, 0.0] for _ in texts]
+
+    def transcribe(self, _content: bytes, _mime_type: str) -> str:
+        self._maybe_fail()
+        return self.transcript
 
     def embed_query(self, _question: str) -> list[float]:
         self._maybe_fail()

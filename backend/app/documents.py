@@ -10,7 +10,7 @@ from supabase import Client
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import MembershipDep, SupabaseDep
 from app.chunking import split_text
-from app.extraction import PDF, ExtractionError, detect_type, extract_pages
+from app.extraction import EXTENSIONS, ExtractionError, detect_type, extract_pages
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos"])
@@ -51,11 +51,10 @@ def upload_document(
         raise HTTPException(413, "El archivo supera el máximo de 20 MB")
     mime_type = detect_type(filename, content)
     if mime_type is None:
-        raise HTTPException(415, "Solo se aceptan archivos TXT y PDF válidos")
+        raise HTTPException(415, "Solo se aceptan archivos TXT, PDF, PNG, JPG y WEBP válidos")
 
     document_id = str(uuid4())
-    extension = "pdf" if mime_type == PDF else "txt"
-    storage_path = f"{membership.company_id}/{document_id}.{extension}"
+    storage_path = f"{membership.company_id}/{document_id}.{EXTENSIONS[mime_type]}"
     document = (
         supabase.table("documents")
         .insert(
@@ -120,7 +119,7 @@ def process_document(
         set_status("processing")
         chunks = [
             (page.number, chunk)
-            for page in extract_pages(content, document["mime_type"])
+            for page in extract_pages(content, document["mime_type"], ai.transcribe)
             for chunk in split_text(page.text)
         ]
         embeddings = ai.embed_documents(

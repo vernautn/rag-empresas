@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from app import documents
 from app.ai import AIError
 from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, COMPANY_B
-from tests.helpers import FakeAI, FakeSupabase, make_pdf
+from tests.helpers import FakeAI, FakeSupabase, make_image, make_pdf
 
 URL_A = f"/companies/{COMPANY_A}/documents"
 
@@ -66,11 +66,24 @@ def test_rejects_invalid_files(
     assert db.tables["documents"] == []
 
 
-def test_scanned_pdf_is_marked_as_failed(client: TestClient, db: FakeSupabase) -> None:
-    assert upload(client, "escaneo.pdf", make_pdf("")).status_code == 202
+def test_image_is_stored_and_transcribed(client: TestClient, db: FakeSupabase) -> None:
+    image = make_image("JPEG")
+    body = upload(client, "Foto.JPEG", image).json()
+
+    assert body["mime_type"] == "image/jpeg"
+    assert db.files == {f"{COMPANY_A}/{body['id']}.jpg": image}
+    assert db.tables["documents"][0]["status"] == "ready"
+    assert [c["content"] for c in db.tables["document_chunks"]] == ["Texto escaneado"]
+
+
+def test_image_without_text_is_marked_as_failed(
+    client: TestClient, db: FakeSupabase, ai: FakeAI
+) -> None:
+    ai.transcript = ""
+    assert upload(client, "foto.png", make_image()).status_code == 202
     document = db.tables["documents"][0]
     assert document["status"] == "failed"
-    assert "escaneo" in document["error_message"]
+    assert "No se encontró texto" in document["error_message"]
 
 
 def test_storage_failure_leaves_no_document(client: TestClient, db: FakeSupabase) -> None:

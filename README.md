@@ -2,7 +2,7 @@
 
 Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: el backend recibe TXT y PDF con texto (hasta 20 MB), y responde preguntas citando el documento y la página. Faltan OCR, registro de empresas y la interfaz web.
+> Estado: el backend recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF), y responde preguntas citando el documento y la página. Faltan registro de empresas y la interfaz web.
 
 ## Stack
 

@@ -67,3 +67,12 @@ def test_rejects_invalid_answers(text: str | None) -> None:
     ai = make_ai(generate_content=lambda **_: SimpleNamespace(text=text))
     with pytest.raises(AIError):
         ai.answer("hola", [])
+
+
+def test_transcribe_returns_text_and_rejects_truncated_output() -> None:
+    ok = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Hola"}'))
+    assert ok.transcribe(b"imagen", "image/jpeg") == "Hola"
+
+    cut = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Ho'))
+    with pytest.raises(AIError):
+        cut.transcribe(b"imagen", "image/jpeg")
