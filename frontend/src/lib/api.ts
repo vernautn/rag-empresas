@@ -1,0 +1,81 @@
+import { supabase } from "./supabase";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Company = { id: string; name: string };
+
+export type CompanyDocument = {
+  id: string;
+  filename: string;
+  size_bytes: number;
+  status: "pending" | "processing" | "ready" | "failed";
+  error_message: string | null;
+  created_at: string;
+};
+
+export type Source = {
+  document_id: string;
+  filename: string;
+  page_number: number | null;
+  content: string;
+};
+
+export type Answer = { answer: string; sources: Source[] };
+
+/** Su mensaje se le puede mostrar al usuario. */
+export class ApiError extends Error {}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof ApiError
+    ? error.message
+    : "Algo falló. Probá de nuevo en unos segundos.";
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const headers = new Headers(init.headers);
+  if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("No hay conexión con el servidor. Revisá que esté encendido.");
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    // FastAPI manda `detail` como lista en los errores de validación.
+    throw new ApiError(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "El servidor no pudo completar el pedido. Probá de nuevo.",
+    );
+  }
+  return body as T;
+}
+
+const postJson = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const listCompanies = () => request<Company[]>("/companies");
+
+export const createCompany = (name: string) =>
+  request<Company>("/companies", postJson({ name }));
+
+export const listDocuments = (companyId: string) =>
+  request<CompanyDocument[]>(`/companies/${companyId}/documents?limit=100`);
+
+export function uploadDocument(companyId: string, file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return request<CompanyDocument>(`/companies/${companyId}/documents`, {
+    method: "POST",
+    body,
+  });
+}
+
+export const askQuestion = (companyId: string, question: string) =>
+  request<Answer>(`/companies/${companyId}/questions`, postJson({ question }));

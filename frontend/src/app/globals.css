@@ -1,26 +1,72 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+
+  --color-steel: #e4e9ec; /* fondo: fichero metálico */
+  --color-sheet: #ffffff; /* hojas */
+  --color-edge: #bcc7cd; /* bordes */
+  --color-ink: #1a2433; /* texto */
+  --color-faded: #526070; /* texto secundario */
+  --color-pen: #1f45c4; /* birome: acciones */
+  --color-marker: #ffe75e; /* resaltador: solo para pasajes citados */
+  --color-fault: #a8231c; /* errores */
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-steel);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-pen);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .headline {
+    font-stretch: 78%;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  .field {
+    width: 100%;
+    border: 1px solid var(--color-edge);
+    border-radius: 4px;
+    background: var(--color-sheet);
+    padding: 0.625rem 0.75rem;
+  }
+
+  .button {
+    border-radius: 4px;
+    background: var(--color-pen);
+    padding: 0.625rem 1.125rem;
+    color: white;
+    font-weight: 600;
+  }
+
+  .button:hover:not(:disabled) {
+    background: #18379f;
+  }
+
+  .button:disabled {
+    cursor: not-allowed;
+    background: var(--color-faded);
+  }
+
+  .marked {
+    background: var(--color-marker);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    padding: 0.15em 0.25em;
+    color: inherit;
+  }
 }

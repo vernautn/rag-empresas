@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
+from uuid import uuid4
 
 from PIL import Image
 from supabase import AuthApiError
@@ -113,13 +114,22 @@ class FakeQuery:
         return SimpleNamespace(data=[dict(row) for row in found])
 
 
+def make_member(company_id: str, user_id: str, name: str) -> dict:
+    """Fila de company_members con la empresa incluida, como la devuelve el join."""
+    return {
+        "company_id": company_id,
+        "user_id": user_id,
+        "companies": {"id": company_id, "name": name},
+    }
+
+
 class FakeSupabase:
     """Doble en memoria con lo mínimo que usa la API."""
 
     def __init__(self, users: dict[str, str], members: list[tuple[str, str]]) -> None:
         self.users = users
         self.tables: dict[str, list[dict]] = {
-            "company_members": [{"company_id": c, "user_id": u} for c, u in members],
+            "company_members": [make_member(c, u, "Empresa") for c, u in members],
             "documents": [],
             "document_chunks": [],
         }
@@ -134,6 +144,11 @@ class FakeSupabase:
         return FakeQuery(self, name)
 
     def rpc(self, name: str, params: dict) -> SimpleNamespace:
+        if name == "create_company":
+            row = make_member(str(uuid4()), params["p_user_id"], params["p_name"])
+            self.tables["company_members"].append(row)
+            data = [row["companies"]]
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         assert name == "match_document_chunks"
         ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
         found = [

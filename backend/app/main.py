@@ -1,9 +1,19 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
+from app.companies import router as companies_router
+from app.config import ServerSettings
 from app.documents import router as documents_router
 from app.questions import router as questions_router
 
 app = FastAPI(title="RAG Empresas API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[ServerSettings().frontend_origin],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+app.include_router(companies_router)
 app.include_router(documents_router)
 app.include_router(questions_router)
 

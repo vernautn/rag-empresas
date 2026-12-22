@@ -5,11 +5,21 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+ENV = SettingsConfigDict(
+    env_file=Path(__file__).resolve().parent.parent / ".env", extra="ignore"
+)
+
+
+class ServerSettings(BaseSettings):
+    """Lo que hace falta para arrancar, separado de las claves."""
+
+    model_config = ENV
+
+    frontend_origin: str = "http://localhost:3000"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parent.parent / ".env",
-        extra="ignore",
-    )
+    model_config = ENV
 
     supabase_url: str
     supabase_secret_key: SecretStr
