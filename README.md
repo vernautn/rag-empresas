@@ -8,7 +8,7 @@ Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.
 
 - **Backend:** Python + FastAPI (`backend/`)
 - **Frontend:** TypeScript + Next.js (`frontend/`)
-- **Base de datos (prevista):** Postgres + pgvector
+- **Base de datos, login y archivos:** Supabase (Postgres + pgvector). Migraciones en `supabase/migrations/`. El backend y el frontend todavía no están conectados.
 
 ## Desarrollo
 
