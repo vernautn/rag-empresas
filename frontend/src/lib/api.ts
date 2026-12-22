@@ -11,6 +11,7 @@ export type CompanyDocument = {
   status: "pending" | "processing" | "ready" | "failed";
   error_message: string | null;
   created_at: string;
+  can_delete: boolean;
 };
 
 export type Source = {
@@ -19,6 +20,15 @@ export type Source = {
   page_number: number | null;
   content: string;
 };
+
+export type People = {
+  members: { user_id: string; email: string; role: "admin" | "member" }[];
+  invitations: Invitation[];
+};
+
+export type Invitation = { id: string; email: string };
+
+export type ReceivedInvitation = { id: string; company_name: string };
 
 export type Answer = { answer: string; sources: Source[] };
 
@@ -79,3 +89,27 @@ export function uploadDocument(companyId: string, file: File) {
 
 export const askQuestion = (companyId: string, question: string) =>
   request<Answer>(`/companies/${companyId}/questions`, postJson({ question }));
+
+const remove = (path: string) => request<null>(path, { method: "DELETE" });
+
+export const deleteDocument = (companyId: string, id: string) =>
+  remove(`/companies/${companyId}/documents/${id}`);
+
+export const listPeople = (companyId: string) =>
+  request<People>(`/companies/${companyId}/people`);
+
+export const invitePerson = (companyId: string, email: string) =>
+  request<Invitation>(`/companies/${companyId}/invitations`, postJson({ email }));
+
+export const cancelInvitation = (companyId: string, id: string) =>
+  remove(`/companies/${companyId}/invitations/${id}`);
+
+export const removeMember = (companyId: string, userId: string) =>
+  remove(`/companies/${companyId}/members/${userId}`);
+
+export const listInvitations = () => request<ReceivedInvitation[]>("/invitations");
+
+export const acceptInvitation = (id: string) =>
+  request<Company>(`/invitations/${id}/accept`, { method: "POST" });
+
+export const declineInvitation = (id: string) => remove(`/invitations/${id}`);

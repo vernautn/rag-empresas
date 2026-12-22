@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  devIndicators: false, // Tapaba el botón de cerrar sesión.
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

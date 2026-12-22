@@ -1,0 +1,29 @@
+const PATHS = {
+  plus: "M12 5v14M5 12h14",
+  send: "M12 19V5M6 11l6-6 6 6",
+  sidebar: "M4 5h16v14H4zM9.5 5v14",
+  chat: "M5 5h14v11H11l-4 3.5V16H5z",
+  file: "M7 3.5h7l4 4v13H7zM14 3.5v4h4",
+  people:
+    "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19c.4-3 2.6-4.5 5.500-4.500S14.100 16 14.500 19M15.500 5.300a3 3 0 0 1 0 5.400M17 14.800c2 .5 3.200 2 3.500 4.200",
+  close: "M6 6l12 12M18 6L6 18",
+};
+
+export function Icon({ name }: { name: keyof typeof PATHS }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

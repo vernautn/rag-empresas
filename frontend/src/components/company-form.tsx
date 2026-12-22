@@ -1,10 +1,10 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { type Company, createCompany, errorMessage } from "@/lib/api";
+import { createCompany, errorMessage } from "@/lib/api";
 import { SignOutButton } from "./app";
 
-export function CompanyForm({ onCreated }: { onCreated: (company: Company) => void }) {
+export function CompanyForm({ onCreated }: { onCreated: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -18,7 +18,8 @@ export function CompanyForm({ onCreated }: { onCreated: (company: Company) => vo
     setBusy(true);
     setError(undefined);
     try {
-      onCreated(await createCompany(name));
+      await createCompany(name);
+      onCreated();
     } catch (cause) {
       setError(errorMessage(cause));
       setBusy(false);
@@ -27,7 +28,7 @@ export function CompanyForm({ onCreated }: { onCreated: (company: Company) => vo
 
   return (
     <main className="mx-auto max-w-md px-6 pt-[22vh]">
-      <h1 className="headline text-4xl">¿De qué empresa son los documentos?</h1>
+      <h1 className="font-serif text-4xl text-balance">¿De qué empresa son los documentos?</h1>
       <form onSubmit={submit} className="mt-8">
         <label className="block font-medium" htmlFor="name">
           Nombre de la empresa

@@ -57,29 +57,14 @@ export function AuthForm() {
   }
 
   return (
-    <main className="grid min-h-dvh content-center gap-12 px-6 py-12 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-center lg:gap-20 lg:px-[8vw]">
-      <section>
-        <h1 className="headline max-w-[14ch] text-5xl lg:text-7xl">
-          Preguntale a los papeles de tu empresa
-        </h1>
-        {/* Muestra cómo se ve una respuesta con su fuente. En el celular taparía el formulario. */}
-        <figure className="mt-14 hidden max-w-lg rounded-sm bg-sheet p-6 shadow-[0_1px_0_var(--color-edge)] lg:block">
-          <p className="font-semibold">¿Cuándo devuelven el depósito?</p>
-          <p className="mt-2">A los 60 días de terminado el contrato.</p>
-          <blockquote className="mt-5 border-t border-edge pt-5 leading-8">
-            El depósito en garantía es de 2 meses de alquiler{" "}
-            <mark className="marked">y se devuelve a los 60 días de finalizado el contrato.</mark>
-          </blockquote>
-          <figcaption className="mt-3 text-sm text-faded">
-            Ejemplo: contrato de alquiler, página 2
-          </figcaption>
-        </figure>
-      </section>
-
-      <section className="w-full max-w-sm">
+    <main className="mx-auto max-w-lg px-6 pt-[14vh] pb-12">
+      <h1 className="text-center font-serif text-4xl text-balance sm:text-5xl">
+        Preguntale a los documentos de tu empresa
+      </h1>
+      <section className="mx-auto mt-10 max-w-sm rounded-2xl border border-edge bg-sheet p-6">
         {sentTo ? (
           <div role="status">
-            <h2 className="headline text-3xl">Confirmá tu correo</h2>
+            <h2 className="text-xl font-semibold">Confirmá tu correo</h2>
             <p className="mt-4">
               Mandamos un enlace a <strong className="break-words">{sentTo}</strong>. Abrilo en este
               navegador para entrar.
@@ -91,7 +76,7 @@ export function AuthForm() {
           </div>
         ) : (
           <form onSubmit={submit}>
-            <h2 className="headline text-3xl">{signingUp ? "Creá tu cuenta" : "Ingresá"}</h2>
+            <h2 className="text-xl font-semibold">{signingUp ? "Creá tu cuenta" : "Ingresá"}</h2>
             <label className="mt-6 block font-medium" htmlFor="email">
               Correo
             </label>
@@ -134,7 +119,7 @@ export function AuthForm() {
         <button
           type="button"
           onClick={switchMode}
-          className="mt-5 text-pen underline underline-offset-4"
+          className="link mt-5"
         >
           {signingUp ? "Ya tengo cuenta" : "Crear una cuenta"}
         </button>

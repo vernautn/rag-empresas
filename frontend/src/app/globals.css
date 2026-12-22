@@ -2,14 +2,17 @@
 
 @theme inline {
   --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, serif;
 
-  --color-steel: #e4e9ec; /* fondo: fichero metálico */
-  --color-sheet: #ffffff; /* hojas */
-  --color-edge: #bcc7cd; /* bordes */
-  --color-ink: #1a2433; /* texto */
-  --color-faded: #526070; /* texto secundario */
-  --color-pen: #1f45c4; /* birome: acciones */
-  --color-marker: #ffe75e; /* resaltador: solo para pasajes citados */
+  --color-page: #faf9f6; /* fondo de la conversación */
+  --color-side: #f2f0ea; /* barra lateral */
+  --color-hover: #e7e4db; /* selección, pregunta del usuario */
+  --color-sheet: #ffffff; /* cuadro para escribir, hojas */
+  --color-edge: #dcd8cd; /* bordes */
+  --color-ink: #23221f; /* texto */
+  --color-faded: #66635b; /* texto secundario */
+  --color-pen: #1f45c4; /* acciones */
+  --color-marker: #ffe97a; /* solo para pasajes citados */
   --color-fault: #a8231c; /* errores */
 }
 
@@ -18,35 +21,34 @@
 }
 
 body {
-  background: var(--color-steel);
+  background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-pen);
-  outline-offset: 2px;
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-pen);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {
-  .headline {
-    font-stretch: 78%;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    line-height: 1.08;
-    text-wrap: balance;
-  }
-
   .field {
     width: 100%;
     border: 1px solid var(--color-edge);
-    border-radius: 4px;
+    border-radius: 10px;
     background: var(--color-sheet);
-    padding: 0.625rem 0.75rem;
+    padding: 0.625rem 0.875rem;
   }
 
   .button {
-    border-radius: 4px;
+    border-radius: 10px;
     background: var(--color-pen);
     padding: 0.625rem 1.125rem;
     color: white;
@@ -58,15 +60,35 @@ body {
   }
 
   .button:disabled {
-    cursor: not-allowed;
-    background: var(--color-faded);
+    opacity: 0.5;
+  }
+
+  .link {
+    color: var(--color-pen);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .icon-button {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 8px;
+    color: var(--color-faded);
+  }
+
+  .icon-button:hover {
+    background: var(--color-hover);
+    color: var(--color-ink);
   }
 
   .marked {
     background: var(--color-marker);
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
-    padding: 0.15em 0.25em;
+    padding: 0.15em 0.2em;
     color: inherit;
   }
 }

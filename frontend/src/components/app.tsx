@@ -1,13 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type Company, errorMessage, listCompanies } from "@/lib/api";
+import {
+  type Company,
+  errorMessage,
+  listCompanies,
+  listInvitations,
+  type ReceivedInvitation,
+} from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { AuthForm } from "./auth-form";
 import { CompanyForm } from "./company-form";
+import { Invitation } from "./invitation";
 import { Workspace } from "./workspace";
 
-type User = { id: string; email: string };
+export type User = { id: string; email: string };
 
 export function App() {
   // undefined: todavía no se sabe si hay sesión.
@@ -28,19 +35,22 @@ export function App() {
 
   if (user === undefined) return <Notice>Cargando…</Notice>;
   if (user === null) return <AuthForm />;
-  return <SignedIn key={user.id} email={user.email} />;
+  return <SignedIn key={user.id} user={user} />;
 }
 
-function SignedIn({ email }: { email: string }) {
-  const [companies, setCompanies] = useState<Company[]>();
+function SignedIn({ user }: { user: User }) {
+  const [account, setAccount] = useState<{
+    companies: Company[];
+    invitations: ReceivedInvitation[];
+  }>();
   const [companyId, setCompanyId] = useState<string>();
   const [error, setError] = useState<string>();
 
   const load = useCallback(() => {
-    listCompanies().then(
-      (found) => {
+    Promise.all([listCompanies(), listInvitations()]).then(
+      ([companies, invitations]) => {
         setError(undefined);
-        setCompanies(found);
+        setAccount({ companies, invitations });
       },
       (cause) => setError(errorMessage(cause)),
     );
@@ -60,17 +70,31 @@ function SignedIn({ email }: { email: string }) {
       </Notice>
     );
   }
-  if (!companies) return <Notice>Cargando tus empresas…</Notice>;
+  if (!account) return <Notice>Cargando tus empresas…</Notice>;
+
+  const { companies, invitations } = account;
+  if (invitations.length > 0) {
+    return (
+      <Invitation
+        key={invitations[0].id}
+        invitation={invitations[0]}
+        onAnswered={(joined) => {
+          if (joined) setCompanyId(joined);
+          load();
+        }}
+      />
+    );
+  }
 
   const company = companies.find(({ id }) => id === companyId) ?? companies[0];
-  if (!company) return <CompanyForm onCreated={(created) => setCompanies([created])} />;
+  if (!company) return <CompanyForm onCreated={load} />;
 
   return (
     <Workspace
       key={company.id}
       company={company}
       companies={companies}
-      email={email}
+      user={user}
       onSelectCompany={setCompanyId}
     />
   );
@@ -80,7 +104,7 @@ export function SignOutButton() {
   return (
     <button
       type="button"
-      className="text-pen underline underline-offset-4"
+      className="link"
       onClick={() => supabase.auth.signOut({ scope: "local" })}
     >
       Cerrar sesión
