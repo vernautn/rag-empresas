@@ -1,0 +1,69 @@
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from google.genai import errors
+
+from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, GeminiAI
+
+
+def make_ai(**methods) -> GeminiAI:
+    return GeminiAI(SimpleNamespace(models=SimpleNamespace(**methods)), "modelo")
+
+
+def raising(error: Exception):
+    def method(**_kwargs):
+        raise error
+
+    return method
+
+
+def test_embeds_in_batches_keeping_order() -> None:
+    sent: list[list[str]] = []
+
+    def embed_content(*, contents, **_kwargs):
+        texts = [content.parts[0].text for content in contents]
+        sent.append(texts)
+        return SimpleNamespace(
+            embeddings=[
+                SimpleNamespace(values=[float(t.split()[-1])] * EMBEDDING_DIMENSIONS)
+                for t in texts
+            ]
+        )
+
+    count = EMBEDDING_BATCH + 1
+    vectors = make_ai(embed_content=embed_content).embed_documents(
+        "a.txt", [str(i) for i in range(count)]
+    )
+
+    assert [len(batch) for batch in sent] == [EMBEDDING_BATCH, 1]
+    assert sent[0][0] == "title: a.txt | text: 0"
+    assert [v[0] for v in vectors] == list(range(count))
+
+
+def test_rejects_incomplete_embeddings() -> None:
+    ai = make_ai(embed_content=lambda **_: SimpleNamespace(embeddings=[]))
+    with pytest.raises(AIError):
+        ai.embed_query("hola")
+
+
+@pytest.mark.parametrize(
+    ("error", "temporary"),
+    [
+        (errors.ClientError(429, {}), True),
+        (errors.ServerError(503, {}), True),
+        (errors.ClientError(400, {}), False),
+        (httpx.ConnectError("sin red"), True),
+    ],
+)
+def test_translates_provider_errors(error: Exception, temporary: bool) -> None:
+    with pytest.raises(AIError) as caught:
+        make_ai(generate_content=raising(error)).answer("hola", [])
+    assert caught.value.temporary is temporary
+
+
+@pytest.mark.parametrize("text", [None, "", "no es json"])
+def test_rejects_invalid_answers(text: str | None) -> None:
+    ai = make_ai(generate_content=lambda **_: SimpleNamespace(text=text))
+    with pytest.raises(AIError):
+        ai.answer("hola", [])

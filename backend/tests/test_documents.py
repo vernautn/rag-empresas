@@ -1,36 +1,12 @@
-from collections.abc import Iterator
-
 import pytest
 from fastapi.testclient import TestClient
 
 from app import documents
-from app.db import get_supabase
-from app.main import app
-from tests.helpers import FakeSupabase, make_pdf
+from app.ai import AIError
+from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, COMPANY_B
+from tests.helpers import FakeAI, FakeSupabase, make_pdf
 
-COMPANY_A = "10000000-0000-0000-0000-00000000000a"
-COMPANY_B = "10000000-0000-0000-0000-00000000000b"
-USER_A = "00000000-0000-0000-0000-00000000000a"
-USER_B = "00000000-0000-0000-0000-00000000000b"
 URL_A = f"/companies/{COMPANY_A}/documents"
-AUTH_A = {"Authorization": "Bearer token-a"}
-AUTH_B = {"Authorization": "Bearer token-b"}
-
-
-@pytest.fixture
-def db() -> Iterator[FakeSupabase]:
-    fake = FakeSupabase(
-        users={"token-a": USER_A, "token-b": USER_B},
-        members=[(COMPANY_A, USER_A), (COMPANY_B, USER_B)],
-    )
-    app.dependency_overrides[get_supabase] = lambda: fake
-    yield fake
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def client(db: FakeSupabase) -> TestClient:
-    return TestClient(app)
 
 
 def upload(client: TestClient, name: str, content: bytes, headers: dict = AUTH_A):
@@ -109,3 +85,13 @@ def test_chunk_failure_marks_document_as_failed(
     db.failures.add(("document_chunks", "insert"))
     assert upload(client, "a.txt", b"hola").status_code == 202
     assert db.tables["documents"][0]["status"] == "failed"
+
+
+def test_ai_failure_marks_document_as_failed(
+    client: TestClient, db: FakeSupabase, ai: FakeAI
+) -> None:
+    ai.error = AIError("IA saturada", temporary=True)
+    assert upload(client, "a.txt", b"hola").status_code == 202
+    document = db.tables["documents"][0]
+    assert (document["status"], document["error_message"]) == ("failed", "IA saturada")
+    assert db.tables["document_chunks"] == []

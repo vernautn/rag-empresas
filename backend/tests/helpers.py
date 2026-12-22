@@ -3,6 +3,8 @@ from types import SimpleNamespace
 
 from supabase import AuthApiError
 
+from app.ai import Answer
+
 
 def make_pdf(*page_texts: str) -> bytes:
     """PDF mínimo con una línea de texto por página."""
@@ -120,6 +122,22 @@ class FakeSupabase:
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)
 
+    def rpc(self, name: str, params: dict) -> SimpleNamespace:
+        assert name == "match_document_chunks"
+        ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
+        found = [
+            {
+                "document_id": c["document_id"],
+                "filename": ready[c["document_id"]]["filename"],
+                "page_number": c["page_number"],
+                "content": c["content"],
+                "similarity": 1.0,
+            }
+            for c in self.tables["document_chunks"]
+            if c["company_id"] == params["p_company_id"] and c["document_id"] in ready
+        ][: params["p_match_count"]]
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=found))
+
     def _get_user(self, token: str) -> SimpleNamespace:
         if token not in self.users:
             raise AuthApiError("invalid JWT", 403, "bad_jwt")
@@ -129,3 +147,26 @@ class FakeSupabase:
         if ("storage", "upload") in self.failures:
             raise RuntimeError("falla simulada")
         self.files[path] = content
+
+
+class FakeAI:
+    def __init__(self) -> None:
+        self.error: Exception | None = None
+        self.sources = [1]
+        self.seen: list[dict] = []
+
+    def embed_documents(self, _title: str, texts: list[str]) -> list[list[float]]:
+        self._maybe_fail()
+        return [[1.0, 0.0] for _ in texts]
+
+    def embed_query(self, _question: str) -> list[float]:
+        self._maybe_fail()
+        return [1.0, 0.0]
+
+    def answer(self, _question: str, fragments: list[dict]) -> Answer:
+        self.seen = fragments
+        return Answer(answer="Respuesta", sources=self.sources)
+
+    def _maybe_fail(self) -> None:
+        if self.error:
+            raise self.error

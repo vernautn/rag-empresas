@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from supabase import Client
 
+from app.ai import AIDep, AIError, GeminiAI
 from app.auth import MembershipDep, SupabaseDep
 from app.chunking import split_text
 from app.extraction import PDF, ExtractionError, detect_type, extract_pages
@@ -35,6 +36,7 @@ def upload_document(
     file: UploadFile,
     membership: MembershipDep,
     supabase: SupabaseDep,
+    ai: AIDep,
     background_tasks: BackgroundTasks,
 ) -> dict:
     filename = (file.filename or "").replace("\\", "/").rpartition("/")[2]
@@ -80,7 +82,7 @@ def upload_document(
         raise HTTPException(502, "No se pudo guardar el archivo") from error
 
     background_tasks.add_task(
-        process_document, supabase, document_id, membership.company_id, content, mime_type
+        process_document, supabase, ai, document, content
     )
     return document
 
@@ -104,9 +106,10 @@ def list_documents(
 
 
 def process_document(
-    supabase: Client, document_id: str, company_id: str, content: bytes, mime_type: str
+    supabase: Client, ai: GeminiAI, document: dict, content: bytes
 ) -> None:
-    """Extrae el texto y guarda los fragmentos. Siempre intenta dejar un estado final."""
+    """Guarda los fragmentos con su embedding. Siempre intenta dejar un estado final."""
+    document_id = document["id"]
 
     def set_status(status: str, error_message: str | None = None) -> None:
         supabase.table("documents").update(
@@ -117,25 +120,31 @@ def process_document(
         set_status("processing")
         chunks = [
             (page.number, chunk)
-            for page in extract_pages(content, mime_type)
+            for page in extract_pages(content, document["mime_type"])
             for chunk in split_text(page.text)
         ]
+        embeddings = ai.embed_documents(
+            document["filename"], [chunk for _, chunk in chunks]
+        )
         rows = [
             {
                 "document_id": document_id,
-                "company_id": company_id,
+                "company_id": document["company_id"],
                 "chunk_index": index,
                 "page_number": page_number,
                 "content": chunk,
+                "embedding": embedding,
             }
-            for index, (page_number, chunk) in enumerate(chunks)
+            for index, ((page_number, chunk), embedding) in enumerate(
+                zip(chunks, embeddings, strict=True)
+            )
         ]
         for start in range(0, len(rows), INSERT_BATCH):
             supabase.table("document_chunks").insert(
                 rows[start : start + INSERT_BATCH]
             ).execute()
         set_status("ready")
-    except ExtractionError as error:
+    except (ExtractionError, AIError) as error:
         set_status("failed", str(error))
     except Exception:
         logger.exception("Falló el procesamiento del documento %s", document_id)

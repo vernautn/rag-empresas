@@ -2,13 +2,14 @@
 
 Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: el backend recibe TXT y PDF con texto (hasta 20 MB), extrae el contenido y lo divide en fragmentos. Faltan OCR, embeddings, consultas y la interfaz web.
+> Estado: el backend recibe TXT y PDF con texto (hasta 20 MB), y responde preguntas citando el documento y la página. Faltan OCR, registro de empresas y la interfaz web.
 
 ## Stack
 
 - **Backend:** Python + FastAPI (`backend/`)
 - **Frontend:** TypeScript + Next.js (`frontend/`)
 - **Base de datos, login y archivos:** Supabase (Postgres + pgvector). Migraciones en `supabase/migrations/`. El frontend todavía no está conectado.
+- **IA (para pruebas):** Gemini, aislado en `backend/app/ai.py`. En el plan gratis, Google puede usar el contenido para mejorar sus productos: no subir documentos confidenciales.
 
 ## Desarrollo
 
@@ -20,7 +21,7 @@ Requiere Python 3.13+ y Node.js. Comandos para PowerShell, desde la raíz del re
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
-Copy-Item .env.example .env   # completar SUPABASE_SECRET_KEY
+Copy-Item .env.example .env   # completar las claves
 .\.venv\Scripts\python -m fastapi dev app/main.py
 ```
 
@@ -30,8 +31,9 @@ API en http://localhost:8000 y documentación en http://localhost:8000/docs.
 | --- | --- |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano |
 | `GET /companies/{company_id}/documents` | Lista los documentos y su estado |
+| `POST /companies/{company_id}/questions` | Responde una pregunta con los documentos de la empresa |
 
-Ambas requieren `Authorization: Bearer <token de Supabase>` de un miembro de la empresa.
+Todas requieren `Authorization: Bearer <token de Supabase>` de un miembro de la empresa.
 
 El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, ese documento queda sin terminar y hay que volver a subirlo.
 
