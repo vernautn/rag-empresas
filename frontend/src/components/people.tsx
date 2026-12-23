@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import { ConfirmButton } from "./confirm-button";
 
-export function People({ companyId, userId }: { companyId: string; userId: string }) {
+export function People({ companyId, isAdmin }: { companyId: string; isAdmin: boolean }) {
   const [people, setPeople] = useState<PeopleData>();
   const [loadError, setLoadError] = useState<string>();
   const [inviteError, setInviteError] = useState<string>();
@@ -32,10 +32,6 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  const isAdmin = people?.members.some(
-    ({ user_id, role }) => user_id === userId && role === "admin",
-  );
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,7 +55,8 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
       <div className="mx-auto max-w-2xl animate-rise py-10">
         <h1 className="text-4xl font-bold">Personas</h1>
         <p className="mt-3 text-faded">
-          Quienes están en la empresa pueden ver los documentos, subir otros y hacer preguntas.
+          Quienes están en la empresa pueden ver los documentos, subir otros y hacer preguntas. Las
+          carpetas privadas las ven solo las personas elegidas.
         </p>
         {loadError && (
           <p role="alert" className="mt-4 text-fault">

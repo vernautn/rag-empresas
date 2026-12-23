@@ -21,26 +21,28 @@ class NewCompany(BaseModel):
 class Company(BaseModel):
     id: UUID
     name: str
+    is_admin: bool  # Si el usuario la administra.
 
 
 @router.post("", status_code=201, response_model=Company)
 def create_company(body: NewCompany, user: UserDep, supabase: SupabaseDep) -> dict:
     """Quien la crea queda como administrador."""
-    return (
+    company = (
         supabase.rpc("create_company", {"p_name": body.name, "p_user_id": user.id})
         .execute()
         .data[0]
     )
+    return company | {"is_admin": True}
 
 
 @router.get("", response_model=list[Company])
 def list_companies(user: UserDep, supabase: SupabaseDep) -> list[dict]:
     rows = (
         supabase.table("company_members")
-        .select("companies(id, name)")
+        .select("role, companies(id, name)")
         .eq("user_id", user.id)
         .order("created_at")
         .execute()
         .data
     )
-    return [row["companies"] for row in rows]
+    return [row["companies"] | {"is_admin": row["role"] == "admin"} for row in rows]

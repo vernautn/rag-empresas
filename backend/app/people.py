@@ -145,7 +145,7 @@ def accept_invitation(
         )
     if not companies:
         raise HTTPException(404, "Esa invitación ya no está disponible")
-    return companies[0]
+    return companies[0] | {"is_admin": False}
 
 
 @router.delete("/invitations/{invitation_id}", status_code=204)

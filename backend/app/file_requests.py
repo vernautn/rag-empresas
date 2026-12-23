@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from supabase import Client
 
 from app.ai import GeminiAI
+from app.auth import Membership
 from app.chunking import without_overlap
 from app.files import FileFormat, GeneratedFile, cited_numbers
 
@@ -26,12 +27,13 @@ class FileAnswer:
 def create_file(
     supabase: Client,
     ai: GeminiAI,
-    company_id: str,
+    membership: Membership,
     request: str,
     embedding: list[float],
     file_format: FileFormat,
+    document_ids: list[str] | None,
 ) -> FileAnswer:
-    fragments, partial = _read_documents(supabase, company_id, embedding)
+    fragments, partial = _read_documents(supabase, membership, embedding, document_ids)
     content = ai.build_file(request, fragments, file_format)
     cited = [n for n in cited_numbers(content) if 1 <= n <= len(fragments)]
     if not cited:
@@ -66,16 +68,19 @@ def _label(fragment: dict) -> str:
 
 
 def _read_documents(
-    supabase: Client, company_id: str, embedding: list[float]
+    supabase: Client,
+    membership: Membership,
+    embedding: list[float],
+    document_ids: list[str] | None,
 ) -> tuple[list[dict], list[str]]:
     """Fragmentos en orden de lectura, y los nombres de los documentos que no entraron enteros."""
-    ranked = (
-        supabase.rpc(
-            "rank_documents", {"p_company_id": company_id, "p_query_embedding": embedding}
-        )
-        .execute()
-        .data
-    )
+    search = {
+        "p_company_id": membership.company_id,
+        "p_user_id": membership.user_id,
+        "p_query_embedding": embedding,
+        "p_document_ids": document_ids,
+    }
+    ranked = supabase.rpc("rank_visible_documents", search).execute().data
     complete: dict[str, str] = {}
     partial: dict[str, str] = {}
     available = MAX_CHARS
@@ -85,17 +90,10 @@ def _read_documents(
             available -= document["char_count"]
         (complete if fits else partial)[document["document_id"]] = document["filename"]
 
-    fragments = _read_chunks(supabase, company_id, complete) if complete else []
+    fragments = _read_chunks(supabase, membership.company_id, complete) if complete else []
     if partial:
         best = (
-            supabase.rpc(
-                "match_document_chunks",
-                {
-                    "p_company_id": company_id,
-                    "p_query_embedding": embedding,
-                    "p_match_count": MAX_PARTIAL_FRAGMENTS,
-                },
-            )
+            supabase.rpc("search_chunks", search | {"p_match_count": MAX_PARTIAL_FRAGMENTS})
             .execute()
             .data
         )

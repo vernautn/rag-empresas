@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from supabase import Client
 
@@ -11,7 +11,9 @@ from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
 from app.extraction import EXTENSIONS, detect_type, extract_pages, rejection_reason
+from app.folders import visible_folders
 from app.pages import ExtractionError
+from app.usage import quota, refund
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos"])
@@ -20,7 +22,7 @@ BUCKET = "documents"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 INSERT_BATCH = 500
 COLUMNS = (
-    "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by"
+    "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, folder_id"
 )
 
 
@@ -32,7 +34,12 @@ class Document(BaseModel):
     status: Literal["pending", "processing", "ready", "failed"]
     error_message: str | None
     created_at: datetime
+    folder_id: UUID | None  # Sin carpeta, lo ve toda la empresa.
     can_delete: bool
+
+
+class DocumentMove(BaseModel):
+    folder_id: UUID | None
 
 
 @router.post("", status_code=202, response_model=Document)
@@ -42,6 +49,7 @@ def upload_document(
     supabase: SupabaseDep,
     ai: AIDep,
     background_tasks: BackgroundTasks,
+    folder_id: Annotated[UUID | None, Form()] = None,
 ) -> dict:
     filename = (file.filename or "").replace("\\", "/").rpartition("/")[2]
     filename = filename.replace("\x00", "").strip()
@@ -56,33 +64,36 @@ def upload_document(
     mime_type = detect_type(filename, content)
     if mime_type is None:
         raise HTTPException(415, rejection_reason(filename, content))
+    _require_folder(supabase, membership, folder_id)
 
     document_id = str(uuid4())
     storage_path = f"{membership.company_id}/{document_id}.{EXTENSIONS[mime_type]}"
-    document = (
-        supabase.table("documents")
-        .insert(
-            {
-                "id": document_id,
-                "company_id": membership.company_id,
-                "uploaded_by": membership.user_id,
-                "filename": filename,
-                "mime_type": mime_type,
-                "size_bytes": len(content),
-                "storage_path": storage_path,
-            }
+    with quota(supabase, membership.company_id, "documents"):
+        document = (
+            supabase.table("documents")
+            .insert(
+                {
+                    "id": document_id,
+                    "company_id": membership.company_id,
+                    "uploaded_by": membership.user_id,
+                    "folder_id": folder_id and str(folder_id),
+                    "filename": filename,
+                    "mime_type": mime_type,
+                    "size_bytes": len(content),
+                    "storage_path": storage_path,
+                }
+            )
+            .execute()
+            .data[0]
         )
-        .execute()
-        .data[0]
-    )
-    try:
-        supabase.storage.from_(BUCKET).upload(
-            storage_path, content, {"content-type": mime_type}
-        )
-    except Exception as error:
-        logger.exception("No se pudo guardar el documento %s", document_id)
-        supabase.table("documents").delete().eq("id", document_id).execute()
-        raise HTTPException(502, "No se pudo guardar el archivo") from error
+        try:
+            supabase.storage.from_(BUCKET).upload(
+                storage_path, content, {"content-type": mime_type}
+            )
+        except Exception as error:
+            logger.exception("No se pudo guardar el documento %s", document_id)
+            supabase.table("documents").delete().eq("id", document_id).execute()
+            raise HTTPException(502, "No se pudo guardar el archivo") from error
 
     background_tasks.add_task(
         process_document, supabase, ai, document, content
@@ -94,13 +105,14 @@ def upload_document(
 def list_documents(
     membership: MembershipDep,
     supabase: SupabaseDep,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[dict]:
     documents = (
         supabase.table("documents")
         .select(COLUMNS)
         .eq("company_id", membership.company_id)
+        .or_(_visible(supabase, membership))
         .order("created_at", desc=True)
         .range(offset, offset + limit - 1)
         .execute()
@@ -109,30 +121,74 @@ def list_documents(
     return [_for_user(document, membership) for document in documents]
 
 
+@router.patch("/{document_id}", response_model=Document)
+def move_document(
+    document_id: UUID, body: DocumentMove, membership: MembershipDep, supabase: SupabaseDep
+) -> dict:
+    _find_own_document(supabase, membership, document_id)
+    _require_folder(supabase, membership, body.folder_id)
+    moved = (
+        supabase.table("documents")
+        .update({"folder_id": body.folder_id and str(body.folder_id)})
+        .eq("id", str(document_id))
+        .eq("company_id", membership.company_id)
+        .execute()
+        .data
+    )
+    if not moved:
+        raise HTTPException(404, "Documento no encontrado")
+    return _for_user(moved[0], membership)
+
+
 @router.delete("/{document_id}", status_code=204)
 def delete_document(
     document_id: UUID, membership: MembershipDep, supabase: SupabaseDep
 ) -> None:
+    document = _find_own_document(supabase, membership, document_id)
+    # Primero el archivo: si falla, el documento sigue en la lista y se puede reintentar.
+    try:
+        supabase.storage.from_(BUCKET).remove([document["storage_path"]])
+    except Exception as error:
+        logger.exception("No se pudo borrar el archivo de %s", document_id)
+        raise HTTPException(502, "No se pudo borrar el archivo. Probá de nuevo.") from error
+    # Los fragmentos se borran en cascada.
+    supabase.table("documents").delete().eq("id", str(document_id)).execute()
+
+
+def _visible(supabase: Client, membership: Membership) -> str:
+    """Filtro de los documentos que esa persona puede ver."""
+    ids = ",".join(folder["id"] for folder in visible_folders(supabase, membership))
+    return "folder_id.is.null" + (f",folder_id.in.({ids})" if ids else "")
+
+
+def _require_folder(
+    supabase: Client, membership: Membership, folder_id: UUID | None
+) -> None:
+    """Una carpeta que no puede ver responde igual que una que no existe."""
+    if folder_id and str(folder_id) not in {
+        folder["id"] for folder in visible_folders(supabase, membership)
+    }:
+        raise HTTPException(404, "Carpeta no encontrada")
+
+
+def _find_own_document(
+    supabase: Client, membership: Membership, document_id: UUID
+) -> dict:
+    """Documento que esa persona puede mover o borrar."""
     rows = (
         supabase.table("documents")
         .select("storage_path, uploaded_by")
         .eq("id", str(document_id))
         .eq("company_id", membership.company_id)
+        .or_(_visible(supabase, membership))
         .execute()
         .data
     )
     if not rows:
         raise HTTPException(404, "Documento no encontrado")
     if not _can_delete(rows[0], membership):
-        raise HTTPException(403, "Solo puede borrarlo quien lo subió o un administrador")
-    # Primero el archivo: si falla, el documento sigue en la lista y se puede reintentar.
-    try:
-        supabase.storage.from_(BUCKET).remove([rows[0]["storage_path"]])
-    except Exception as error:
-        logger.exception("No se pudo borrar el archivo de %s", document_id)
-        raise HTTPException(502, "No se pudo borrar el archivo. Probá de nuevo.") from error
-    # Los fragmentos se borran en cascada.
-    supabase.table("documents").delete().eq("id", str(document_id)).execute()
+        raise HTTPException(403, "Solo puede hacerlo quien lo subió o un administrador")
+    return rows[0]
 
 
 def _can_delete(document: dict, membership: Membership) -> bool:
@@ -182,10 +238,14 @@ def process_document(
                 rows[start : start + INSERT_BATCH]
             ).execute()
         set_status("ready")
-    except (ExtractionError, AIError) as error:
+    except ExtractionError as error:
         set_status("failed", str(error))
+    except AIError as error:
+        set_status("failed", str(error))
+        refund(supabase, document["company_id"], "documents")
     except Exception:
         logger.exception("Falló el procesamiento del documento %s", document_id)
         # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
         set_status("failed", "Error interno al procesar el documento.")
         supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
+        refund(supabase, document["company_id"], "documents")

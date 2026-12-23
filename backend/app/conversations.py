@@ -15,6 +15,7 @@ from app.files import (
     GeneratedFile,
     WordPreview,
 )
+from app.folders import visible_folders
 from app.pdf import render_pdf
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
@@ -34,6 +35,7 @@ class Source(BaseModel):
 class Conversation(BaseModel):
     id: UUID
     title: str
+    document_ids: list[UUID] | None  # Los elegidos para este chat. Null: todos.
 
 
 class FileLink(BaseModel):
@@ -54,7 +56,7 @@ class Exchange(BaseModel):
 def list_conversations(membership: MembershipDep, supabase: SupabaseDep) -> list[dict]:
     return (
         supabase.table("conversations")
-        .select("id, title")
+        .select("id, title, document_ids")
         .eq("company_id", membership.company_id)
         .eq("user_id", membership.user_id)
         .order("updated_at", desc=True)
@@ -73,7 +75,7 @@ def get_exchanges(
         supabase.table("conversation_exchanges")
         .select(
             "id, question, answer, exchange_sources(position, "
-            "document_chunks(document_id, page_number, content, documents(filename))), "
+            "document_chunks(document_id, page_number, content, documents(filename, folder_id))), "
             "exchange_files(name)"
         )
         .eq("conversation_id", str(conversation_id))
@@ -81,6 +83,8 @@ def get_exchanges(
         .execute()
         .data
     )
+    # Una fuente se deja de mostrar si después pasó a una carpeta que esa persona no ve.
+    visible = {None, *(folder["id"] for folder in visible_folders(supabase, membership))}
     return [
         row
         | {
@@ -88,6 +92,7 @@ def get_exchanges(
                 source["document_chunks"]
                 | {"filename": source["document_chunks"]["documents"]["filename"]}
                 for source in sorted(row["exchange_sources"], key=lambda s: s["position"])
+                if source["document_chunks"]["documents"]["folder_id"] in visible
             ],
             "file": row["exchange_files"]
             and file_link(

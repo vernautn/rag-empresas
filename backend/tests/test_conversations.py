@@ -33,7 +33,7 @@ def test_saves_and_reopens_a_conversation(client: TestClient) -> None:
 
     assert second["conversation_id"] == conversation_id
     assert client.get(URL, headers=AUTH_A).json() == [
-        {"id": conversation_id, "title": "¿Cuándo abre?"}
+        {"id": conversation_id, "title": "¿Cuándo abre?", "document_ids": None}
     ]
     exchanges = client.get(f"{URL}/{conversation_id}", headers=AUTH_A).json()
     assert [e["question"] for e in exchanges] == ["¿Cuándo abre?", "¿Y los sábados?"]

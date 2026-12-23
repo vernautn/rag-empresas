@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import type { Company, GeneratedFile, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
+import { useFolders } from "@/lib/use-folders";
 import type { User } from "./app";
 import { Chat } from "./chat";
 import { Documents } from "./documents";
@@ -13,8 +14,9 @@ import { Icon } from "./icons";
 import { People } from "./people";
 import { Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
+import { Usage } from "./usage";
 
-export type View = "chat" | "documents" | "people";
+export type View = "chat" | "documents" | "people" | "usage";
 
 /** Lo que está abierto en el panel del costado. */
 export type Shown = Source | GeneratedFile;
@@ -27,16 +29,36 @@ type Props = {
 };
 
 const isWide = () => window.matchMedia("(min-width: 64rem)").matches;
+/** Si entran la barra, el chat y el panel del costado sin apretarse. */
+const fitsAll = () => window.matchMedia("(min-width: 80rem)").matches;
 
 export function Workspace({ company, companies, user, onSelectCompany }: Props) {
   const store = useDocuments(company.id);
+  const foldersStore = useFolders(company.id);
   const chats = useConversations(company.id);
   const [view, setView] = useState<View>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(isWide);
   const [activeKey, setActiveKey] = useState<string>();
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
+  /** La carpeta abierta en Documentos. */
+  const [folderId, setFolderId] = useState<string>();
+  /** Los documentos elegidos para un chat que todavía no empezó. */
+  const [newScope, setNewScope] = useState<string[]>([]);
   const [shown, setShown] = useState<Shown>();
   const [dragging, setDragging] = useState(false);
+
+  const conversation = chats.conversations.find(({ key }) => key === activeKey);
+  // Uno que se borró, o que ya no se puede ver, deja de contar.
+  const scope = (conversation?.documentIds ?? newScope).filter((chosen) =>
+    store.documents?.some(({ id }) => id === chosen),
+  );
+  const folder =
+    view === "documents" ? foldersStore.folders.find(({ id }) => id === folderId) : undefined;
+
+  function show(next: Shown) {
+    setShown(next);
+    if (!fitsAll()) setSidebarOpen(false);
+  }
 
   function clearAttachments() {
     setAttachedIds([]);
@@ -48,18 +70,25 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     setActiveKey(chatKey);
     if (chatKey) void chats.load(chatKey);
     clearAttachments();
+    setNewScope([]);
+    setFolderId(undefined);
     setShown(undefined);
+    if (next === "documents") {
+      // Otra persona pudo haber cambiado algo.
+      void store.refresh();
+      void foldersStore.refresh();
+    }
     if (!isWide()) setSidebarOpen(false);
   }
 
   async function upload(files: File[]) {
-    const ids = await store.upload(files);
+    const ids = await store.upload(files, folder?.id);
     setAttachedIds((all) => [...all, ...ids]);
   }
 
   function ask(question: string) {
     const update = () => {
-      setActiveKey(chats.ask(question, activeKey));
+      setActiveKey(chats.ask(question, scope, activeKey));
       clearAttachments();
     };
     // Solo la primera pregunta mueve el cuadro para escribir.
@@ -159,23 +188,41 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         {view === "chat" && (
           <Chat
             key={activeKey ?? "new"}
-            conversation={chats.conversations.find(({ key }) => key === activeKey)}
+            conversation={conversation}
             store={store}
+            folders={foldersStore.folders}
+            scope={scope}
             attachedIds={attachedIds}
             shown={shown}
             onFiles={upload}
+            onScope={(ids) =>
+              activeKey ? chats.setDocumentIds(activeKey, ids) : setNewScope(ids)
+            }
             onAsk={ask}
             onRetryLoad={() => activeKey && chats.load(activeKey)}
-            onShow={setShown}
+            onShow={show}
           />
         )}
         {view === "documents" && (
-          <Documents store={store} onFiles={upload} onRemove={removeDocument} />
+          <Documents
+            companyId={company.id}
+            isAdmin={company.is_admin}
+            store={store}
+            foldersStore={foldersStore}
+            folderId={folderId}
+            onOpenFolder={(id) => {
+              setFolderId(id);
+              store.clearRejected();
+            }}
+            onFiles={upload}
+            onRemove={removeDocument}
+          />
         )}
-        {view === "people" && <People companyId={company.id} userId={user.id} />}
+        {view === "people" && <People companyId={company.id} isAdmin={company.is_admin} />}
+        {view === "usage" && <Usage companyId={company.id} />}
         {dragging && (
           <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-card border-2 border-dashed border-pen bg-page/90 text-lg font-semibold">
-            Soltá los archivos para subirlos
+            Soltá los archivos para subirlos{folder ? ` a ${folder.name}` : ""}
           </div>
         )}
       </main>

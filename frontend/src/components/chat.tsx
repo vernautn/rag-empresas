@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { GeneratedFile, Source } from "@/lib/api";
+import type { Folder, GeneratedFile, Source } from "@/lib/api";
 import { type Conversation, isAnswering } from "@/lib/use-conversations";
 import type { DocumentsState } from "@/lib/use-documents";
 import { Composer } from "./composer";
@@ -11,9 +11,12 @@ import type { Shown } from "./workspace";
 type Props = {
   conversation?: Conversation;
   store: DocumentsState;
+  folders: Folder[];
+  scope: string[];
   attachedIds: string[];
   shown?: Shown;
   onFiles: (files: File[]) => void;
+  onScope: (ids: string[]) => void;
   onAsk: (question: string) => void;
   onRetryLoad: () => void;
   onShow: (item: Source | GeneratedFile) => void;

@@ -2,7 +2,7 @@ import { supabase } from "./supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Company = { id: string; name: string };
+export type Company = { id: string; name: string; is_admin: boolean };
 
 export type CompanyDocument = {
   id: string;
@@ -11,7 +11,20 @@ export type CompanyDocument = {
   status: "pending" | "processing" | "ready" | "failed";
   error_message: string | null;
   created_at: string;
+  /** null: sin carpeta, lo ve toda la empresa. */
+  folder_id: string | null;
   can_delete: boolean;
+};
+
+export type FolderData = { name: string; restricted: boolean; user_ids: string[] };
+
+/** `user_ids` dice quiénes la ven además de los administradores, y solo a ellos. */
+export type Folder = FolderData & { id: string };
+
+export type Usage = {
+  plan: string;
+  renews_on: string;
+  limits: { kind: "questions" | "files" | "documents"; used: number; quota: number }[];
 };
 
 export type Source = {
@@ -65,7 +78,12 @@ export type FilePreview = { format: "xlsx"; sheets: SheetPreview[] } | WordPrevi
 
 export type Answer = { answer: string; sources: Source[]; file: GeneratedFile | null };
 
-export type SavedConversation = { id: string; title: string };
+export type SavedConversation = {
+  id: string;
+  title: string;
+  /** Los elegidos para ese chat. null: todos. */
+  document_ids: string[] | null;
+};
 
 export type SavedExchange = Answer & { id: number; question: string };
 
@@ -112,8 +130,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (response.status === 204 ? null : await response.json()) as T;
 }
 
-const postJson = (body: unknown): RequestInit => ({
-  method: "POST",
+const sendJson = (method: "POST" | "PUT" | "PATCH", body: unknown): RequestInit => ({
+  method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -121,13 +139,14 @@ const postJson = (body: unknown): RequestInit => ({
 export const listCompanies = () => request<Company[]>("/companies");
 
 export const createCompany = (name: string) =>
-  request<Company>("/companies", postJson({ name }));
+  request<Company>("/companies", sendJson("POST", { name }));
 
 export const listDocuments = (companyId: string) =>
-  request<CompanyDocument[]>(`/companies/${companyId}/documents?limit=100`);
+  request<CompanyDocument[]>(`/companies/${companyId}/documents?limit=1000`);
 
-export function uploadDocument(companyId: string, file: File) {
+export function uploadDocument(companyId: string, file: File, folderId?: string) {
   const body = new FormData();
+  if (folderId) body.append("folder_id", folderId);
   body.append("file", file);
   return request<CompanyDocument>(`/companies/${companyId}/documents`, {
     method: "POST",
@@ -135,16 +154,46 @@ export function uploadDocument(companyId: string, file: File) {
   });
 }
 
-export const askQuestion = (companyId: string, question: string, conversationId?: string) =>
+export const moveDocument = (companyId: string, id: string, folderId: string | null) =>
+  request<CompanyDocument>(
+    `/companies/${companyId}/documents/${id}`,
+    sendJson("PATCH", { folder_id: folderId }),
+  );
+
+export const listFolders = (companyId: string) =>
+  request<Folder[]>(`/companies/${companyId}/folders`);
+
+export const saveFolder = (companyId: string, data: FolderData, id?: string) =>
+  request<Folder>(
+    `/companies/${companyId}/folders${id ? `/${id}` : ""}`,
+    sendJson(id ? "PUT" : "POST", data),
+  );
+
+export const getUsage = (companyId: string) => request<Usage>(`/companies/${companyId}/usage`);
+
+/** Sin `documentIds`, responde con todos los documentos. */
+export const askQuestion = (
+  companyId: string,
+  question: string,
+  conversationId?: string,
+  documentIds?: string[],
+) =>
   request<SavedExchange & { conversation_id: string }>(
     `/companies/${companyId}/questions`,
-    postJson({ question, conversation_id: conversationId }),
+    sendJson("POST", {
+      question,
+      conversation_id: conversationId,
+      document_ids: documentIds?.length ? documentIds : null,
+    }),
   );
 
 const remove = (path: string) => request<null>(path, { method: "DELETE" });
 
 export const deleteDocument = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/documents/${id}`);
+
+export const deleteFolder = (companyId: string, id: string) =>
+  remove(`/companies/${companyId}/folders/${id}`);
 
 export const listConversations = (companyId: string) =>
   request<SavedConversation[]>(`/companies/${companyId}/conversations`);
@@ -172,7 +221,7 @@ export const listPeople = (companyId: string) =>
   request<People>(`/companies/${companyId}/people`);
 
 export const invitePerson = (companyId: string, email: string) =>
-  request<Invitation>(`/companies/${companyId}/invitations`, postJson({ email }));
+  request<Invitation>(`/companies/${companyId}/invitations`, sendJson("POST", { email }));
 
 export const cancelInvitation = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/invitations/${id}`);

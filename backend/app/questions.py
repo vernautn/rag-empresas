@@ -2,13 +2,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from supabase import Client
 
-from app.ai import AIDep, AIError
-from app.auth import MembershipDep, SupabaseDep
+from app.ai import AIDep, AIError, GeminiAI
+from app.auth import Membership, MembershipDep, SupabaseDep
 from app.conversations import Exchange, file_link, require_conversation
 from app.file_requests import create_file
+from app.usage import quota, refund
 
 router = APIRouter(prefix="/companies/{company_id}/questions", tags=["preguntas"])
 
@@ -21,6 +22,8 @@ class Question(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
     ]
     conversation_id: UUID | None = None  # Sin este dato, empieza un chat nuevo.
+    # Para responder solo con esos documentos.
+    document_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)] | None = None
 
 
 class SavedExchange(Exchange):
@@ -31,12 +34,19 @@ class SavedExchange(Exchange):
 def ask_question(
     body: Question, membership: MembershipDep, supabase: SupabaseDep, ai: AIDep
 ) -> dict:
-    question = body.question.replace("\x00", "")
-    history = []
-    file = None
     if body.conversation_id:
         require_conversation(supabase, membership, body.conversation_id)
-        history = _recent_exchanges(supabase, body.conversation_id)
+    with quota(supabase, membership.company_id, "questions"):
+        return _answer(body, membership, supabase, ai)
+
+
+def _answer(
+    body: Question, membership: Membership, supabase: Client, ai: GeminiAI
+) -> dict:
+    question = body.question.replace("\x00", "")
+    document_ids = body.document_ids and [str(id) for id in body.document_ids]
+    history = _recent_exchanges(supabase, body.conversation_id) if body.conversation_id else []
+    file = None
 
     try:
         # "¿Y a quién?" no sirve para buscar: primero se completa con lo que se venía hablando.
@@ -44,11 +54,13 @@ def ask_question(
         embedding = ai.embed_query(full_question)
         fragments = (
             supabase.rpc(
-                "match_document_chunks",
+                "search_chunks",
                 {
                     "p_company_id": membership.company_id,
+                    "p_user_id": membership.user_id,
                     "p_query_embedding": embedding,
                     "p_match_count": MATCH_COUNT,
+                    "p_document_ids": document_ids,
                 },
             )
             .execute()
@@ -62,17 +74,26 @@ def ask_question(
                 numbers = dict.fromkeys(result.sources)
                 sources = [fragments[n - 1] for n in numbers if 1 <= n <= len(fragments)]
             else:
-                created = create_file(
-                    supabase,
-                    ai,
-                    membership.company_id,
-                    full_question,
-                    embedding,
-                    result.file_format,
-                )
+                with quota(supabase, membership.company_id, "files"):
+                    created = create_file(
+                        supabase,
+                        ai,
+                        membership,
+                        full_question,
+                        embedding,
+                        result.file_format,
+                        document_ids,
+                    )
                 answer, sources, file = created.answer, created.sources, created.file
+                if file is None:
+                    refund(supabase, membership.company_id, "files")
         else:
-            answer, sources = "Todavía no hay documentos listos para consultar.", []
+            sources = []
+            answer = (
+                "Los documentos elegidos todavía no están listos o ya no están disponibles."
+                if document_ids
+                else "Todavía no hay documentos listos para consultar."
+            )
     except AIError as error:
         raise HTTPException(503 if error.temporary else 502, str(error)) from error
 
@@ -94,6 +115,11 @@ def ask_question(
     if not saved:
         raise HTTPException(404, "Este chat se borró mientras se respondía la pregunta")
     exchange_id, conversation_id = saved[0]["exchange_id"], saved[0]["conversation_id"]
+    if document_ids or body.conversation_id:
+        # Al volver a abrir el chat, sigue con los mismos documentos.
+        supabase.table("conversations").update({"document_ids": document_ids}).eq(
+            "id", conversation_id
+        ).execute()
     if file:
         supabase.table("exchange_files").insert(
             {

@@ -1,0 +1,77 @@
+from fastapi.testclient import TestClient
+
+from app.ai import AIError
+from app.files import Block, WordContent
+from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, USER_B
+from tests.helpers import FakeAI, FakeSupabase, make_member
+
+URL = f"/companies/{COMPANY_A}"
+
+
+def upload(client: TestClient, content: bytes = b"hola"):
+    return client.post(f"{URL}/documents", files={"file": ("a.txt", content)}, headers=AUTH_A)
+
+
+def ask(client: TestClient):
+    return client.post(f"{URL}/questions", json={"question": "¿?"}, headers=AUTH_A)
+
+
+def word(source: int) -> WordContent:
+    block = Block(type="paragraph", text="Hola", table=[], sources=[source])
+    return WordContent(title="Informe", summary="Listo.", blocks=[block])
+
+
+def test_counts_what_was_used(client: TestClient, ai: FakeAI) -> None:
+    upload(client)
+    ask(client)
+    ai.file = word(source=1)
+    ask(client)
+    usage = client.get(f"{URL}/usage", headers=AUTH_A).json()
+    assert (usage["plan"], usage["renews_on"]) == ("Inicial", "2027-01-01")
+    assert usage["limits"] == [
+        {"kind": "questions", "used": 2, "quota": 500},
+        {"kind": "files", "used": 1, "quota": 50},
+        {"kind": "documents", "used": 1, "quota": 200},
+    ]
+
+
+def test_only_admins_see_the_usage(client: TestClient, db: FakeSupabase) -> None:
+    db.tables["company_members"].append(make_member(COMPANY_A, USER_B, "A", "member"))
+    assert client.get(f"{URL}/usage", headers=AUTH_B).status_code == 403
+
+
+def test_stops_at_the_limit(client: TestClient, db: FakeSupabase, ai: FakeAI) -> None:
+    db.quotas = {"questions": 1, "files": 0, "documents": 1}
+    upload(client)
+    response = upload(client)
+    assert response.status_code == 429
+    assert response.json()["detail"] == (
+        "La empresa llegó al límite de 1 documentos subidos por mes. Se renueva el 1/1."
+    )
+    assert len(db.tables["documents"]) == 1
+
+    ai.file = word(source=1)
+    assert "0 archivos armados" in ask(client).json()["detail"]
+    ai.file = None  # El archivo que no se pudo armar tampoco gastó la pregunta.
+    assert ask(client).status_code == 200
+    ai.answered = ""
+    assert ask(client).status_code == 429
+    assert ai.answered == ""
+
+
+def test_failures_do_not_count(client: TestClient, db: FakeSupabase, ai: FakeAI) -> None:
+    upload(client)
+    ai.error = AIError("IA saturada", temporary=True)
+    assert ask(client).status_code == 503
+    upload(client)
+    db.failures.add(("storage", "upload"))
+    assert upload(client).status_code == 502
+    ai.error = None
+    ai.file = word(source=99)  # Sin datos, no hay archivo.
+    assert ask(client).json()["file"] is None
+    assert db.used == {"questions": 1, "files": 0, "documents": 1}
+
+
+def test_rejected_files_do_not_count(client: TestClient, db: FakeSupabase) -> None:
+    assert upload(client, b"").status_code == 422
+    assert db.used["documents"] == 0

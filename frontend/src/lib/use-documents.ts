@@ -4,6 +4,7 @@ import {
   deleteDocument,
   errorMessage,
   listDocuments,
+  moveDocument,
   uploadDocument,
 } from "./api";
 
@@ -49,8 +50,8 @@ export function useDocuments(companyId: string) {
     return () => clearInterval(timer);
   }, [waiting, refresh]);
 
-  /** Devuelve los identificadores de los que se subieron. */
-  async function upload(files: File[]): Promise<string[]> {
+  /** Devuelve los identificadores de los que se subieron. Sin carpeta, los ve toda la empresa. */
+  async function upload(files: File[], folderId?: string): Promise<string[]> {
     if (uploading || files.length === 0) return [];
     const uploaded: string[] = [];
     const reject = (name: string, reason: string) =>
@@ -63,7 +64,7 @@ export function useDocuments(companyId: string) {
       }
       setUploading(file.name);
       try {
-        const document = await uploadDocument(companyId, file);
+        const document = await uploadDocument(companyId, file, folderId);
         uploaded.push(document.id);
         setDocuments((all) => [document, ...(all ?? []).filter(({ id }) => id !== document.id)]);
       } catch (cause) {
@@ -81,7 +82,22 @@ export function useDocuments(companyId: string) {
     setDocuments((all) => all?.filter((document) => document.id !== id));
   }
 
-  return { documents, loadError, uploading, rejected, refresh, upload, remove, clearRejected };
+  async function move(id: string, folderId: string | null) {
+    const moved = await moveDocument(companyId, id, folderId);
+    setDocuments((all) => all?.map((document) => (document.id === id ? moved : document)));
+  }
+
+  return {
+    documents,
+    loadError,
+    uploading,
+    rejected,
+    refresh,
+    upload,
+    move,
+    remove,
+    clearRejected,
+  };
 }
 
 export type DocumentsState = ReturnType<typeof useDocuments>;

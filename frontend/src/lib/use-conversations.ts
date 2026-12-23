@@ -15,6 +15,8 @@ export type Conversation = {
   key: string;
   id?: string;
   title: string;
+  /** Los documentos elegidos para responder. Vacío: todos. */
+  documentIds: string[];
   /** undefined: guardada, pero todavía sin abrir. */
   exchanges?: Exchange[];
   loadError?: string;
@@ -37,7 +39,12 @@ export function useConversations(companyId: string) {
             ...all,
             ...saved
               .filter(({ id }) => !all.some((item) => item.id === id))
-              .map(({ id, title }) => ({ key: id, id, title })),
+              .map(({ id, title, document_ids }) => ({
+                key: id,
+                id,
+                title,
+                documentIds: document_ids ?? [],
+              })),
           ]);
         },
         (cause) => setListError(errorMessage(cause)),
@@ -67,13 +74,14 @@ export function useConversations(companyId: string) {
   }
 
   /** Pregunta en una conversación, o en una nueva si no se indica cuál. Devuelve su clave. */
-  function ask(question: string, key?: string): string {
+  function ask(question: string, documentIds: string[], key?: string): string {
     const current = conversations.find((item) => item.key === key);
     const conversationKey = current?.key ?? `new-${nextKey.current++}`;
     const exchange: Exchange = { key: `asked-${nextKey.current++}`, question };
     setConversations((all) => [
       {
         ...(current ?? { key: conversationKey, title: question }),
+        documentIds,
         exchanges: [...(current?.exchanges ?? []), exchange],
       },
       ...all.filter((item) => item.key !== conversationKey),
@@ -87,13 +95,16 @@ export function useConversations(companyId: string) {
           other.key === exchange.key ? { ...other, ...result } : other,
         ),
       }));
-    askQuestion(companyId, question, current?.id).then(
+    askQuestion(companyId, question, current?.id, documentIds).then(
       ({ answer, sources, file, conversation_id }) =>
         finish({ answer: { answer, sources, file } }, conversation_id),
       (cause) => finish({ error: errorMessage(cause) }),
     );
     return conversationKey;
   }
+
+  const setDocumentIds = (key: string, documentIds: string[]) =>
+    change(key, (item) => ({ ...item, documentIds }));
 
   async function remove(key: string) {
     const id = conversations.find((item) => item.key === key)?.id;
@@ -123,7 +134,16 @@ export function useConversations(companyId: string) {
     );
   }
 
-  return { conversations, listError, refresh, load, ask, remove, forgetDocument };
+  return {
+    conversations,
+    listError,
+    refresh,
+    load,
+    ask,
+    setDocumentIds,
+    remove,
+    forgetDocument,
+  };
 }
 
 export const isAnswering = ({ exchanges }: Conversation) =>

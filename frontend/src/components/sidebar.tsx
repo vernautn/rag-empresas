@@ -70,6 +70,17 @@ export function Sidebar(props: Props) {
           <Icon name="people" />
           Personas
         </button>
+        {company.is_admin && (
+          <button
+            type="button"
+            aria-current={view === "usage" ? "page" : undefined}
+            onClick={() => props.onOpenView("usage")}
+            className={ITEM}
+          >
+            <Icon name="usage" />
+            Uso
+          </button>
+        )}
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-3 pb-3">

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from PIL import Image
-from supabase import AuthApiError
+from supabase import AuthApiError, PostgrestAPIError
 
 from app.ai import Answer
 from app.files import ExcelContent, WordContent
@@ -57,6 +57,7 @@ class FakeQuery:
         self.action, self.payload = "select", None
         self.filters: list[tuple[str, object]] = []
         self.allowed: tuple[str, list] | None = None
+        self.any_of: str | None = None
         self.window: tuple[int, int] | None = None
         self.newest_first = False
 
@@ -83,6 +84,11 @@ class FakeQuery:
         self.allowed = (column, values)
         return self
 
+    def or_(self, condition: str) -> "FakeQuery":
+        assert condition.startswith("folder_id.is.null")
+        self.any_of = condition
+        return self
+
     def limit(self, count: int) -> "FakeQuery":
         return self.range(0, count - 1)
 
@@ -103,6 +109,7 @@ class FakeQuery:
             new = [dict(row) for row in payload]
             if self.name == "documents":
                 defaults = {
+                    "folder_id": None,
                     "status": "pending",
                     "error_message": None,
                     "created_at": datetime.now(UTC).isoformat(),
@@ -124,6 +131,12 @@ class FakeQuery:
         if self.allowed:
             column, values = self.allowed
             found = [r for r in found if r[column] in values]
+        if self.any_of:
+            found = [r for r in found if r["folder_id"] is None or r["folder_id"] in self.any_of]
+        if self.action == "delete" and self.name == "folders":
+            used = {d["folder_id"] for d in self.db.tables["documents"]}
+            if any(r["id"] in used for r in found):
+                raise PostgrestAPIError({"code": "23503", "message": "en uso"})
         if self.action == "update":
             for row in found:
                 row.update(self.payload)
@@ -162,7 +175,10 @@ class FakeSupabase:
             "conversations": [],
             "conversation_exchanges": [],
             "exchange_files": [],
+            "folders": [],
         }
+        self.quotas = {"questions": 500, "files": 50, "documents": 200}
+        self.used = {"questions": 0, "files": 0, "documents": 0}
         self.unconfirmed: set[str] = set()
         self.files: dict[str, bytes] = {}
         self.failures: set[tuple[str, str]] = set()
@@ -177,6 +193,10 @@ class FakeSupabase:
         return FakeQuery(self, name)
 
     def rpc(self, name: str, params: dict) -> SimpleNamespace:
+        method = getattr(self, f"_rpc_{name}", None)
+        if method:
+            data = method(**{key.removeprefix("p_"): value for key, value in params.items()})
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         if name == "create_company":
             row = make_member(str(uuid4()), params["p_user_id"], params["p_name"])
             self.tables["company_members"].append(row)
@@ -213,10 +233,18 @@ class FakeSupabase:
         if name == "save_exchange":
             data = self._save_exchange(params)
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
-        ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
+        visible = {f["id"] for f in self._rpc_visible_folders(params["p_company_id"], params["p_user_id"])}
+        chosen = params["p_document_ids"]
+        ready = {
+            d["id"]: d
+            for d in self.tables["documents"]
+            if d["status"] == "ready"
+            and (d["folder_id"] is None or d["folder_id"] in visible)
+            and (chosen is None or d["id"] in chosen)
+        }
         for index, chunk in enumerate(self.tables["document_chunks"]):
             chunk["id"] = index
-        if name == "rank_documents":
+        if name == "rank_visible_documents":
             texts: dict[str, int] = {}
             for c in self.tables["document_chunks"]:
                 if c["company_id"] == params["p_company_id"] and c["document_id"] in ready:
@@ -227,7 +255,7 @@ class FakeSupabase:
                 for i, n in texts.items()
             ]
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
-        assert name == "match_document_chunks"
+        assert name == "search_chunks"
         found = [
             {
                 "chunk_id": index,
@@ -242,6 +270,57 @@ class FakeSupabase:
         ][: params["p_match_count"]]
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=found))
 
+    def _rpc_visible_folders(self, company_id: str, user_id: str) -> list[dict]:
+        roles = {
+            m["user_id"]: m["role"]
+            for m in self.tables["company_members"]
+            if m["company_id"] == company_id
+        }
+        admin = roles.get(user_id) == "admin"
+        return [
+            {
+                "id": f["id"],
+                "name": f["name"],
+                "restricted": f["restricted"],
+                "user_ids": f["user_ids"] if admin else [],
+            }
+            for f in self.tables["folders"]
+            if f["company_id"] == company_id
+            and user_id in roles
+            and (admin or not f["restricted"] or user_id in f["user_ids"])
+        ]
+
+    def _rpc_save_folder(
+        self, company_id: str, folder_id: str | None, name: str, restricted: bool, user_ids: list
+    ) -> str | None:
+        folders = [f for f in self.tables["folders"] if f["company_id"] == company_id]
+        if any(f["name"].lower() == name.lower() and f["id"] != folder_id for f in folders):
+            raise PostgrestAPIError({"code": "23505", "message": "repetida"})
+        data = {"name": name, "restricted": restricted, "user_ids": user_ids if restricted else []}
+        if folder_id is None:
+            row = {"id": str(uuid4()), "company_id": company_id} | data
+            self.tables["folders"].append(row)
+            return row["id"]
+        for folder in folders:
+            if folder["id"] == folder_id:
+                folder.update(data)
+                return folder_id
+        return None
+
+    def _rpc_get_usage(self, company_id: str) -> list[dict]:
+        return [
+            {"plan": "Inicial", "kind": k, "used": n, "quota": self.quotas[k], "renews_on": "2027-01-01"}
+            for k, n in self.used.items()
+        ]
+
+    def _rpc_use_quota(self, company_id: str, kind: str) -> list[dict]:
+        allowed = self.used[kind] < self.quotas[kind]
+        self.used[kind] += allowed
+        return [{"allowed": allowed, "quota": self.quotas[kind], "renews_on": "2027-01-01"}]
+
+    def _rpc_refund_quota(self, company_id: str, kind: str) -> None:
+        self.used[kind] -= 1
+
     def _save_exchange(self, params: dict) -> list[dict]:
         conversation_id = params["p_conversation_id"]
         if conversation_id is None:
@@ -252,9 +331,10 @@ class FakeSupabase:
                     "company_id": params["p_company_id"],
                     "user_id": params["p_user_id"],
                     "title": params["p_question"],
+                    "document_ids": None,
                 }
             )
-        names = {d["id"]: d["filename"] for d in self.tables["documents"]}
+        documents = {d["id"]: d for d in self.tables["documents"]}
         chunks = [self.tables["document_chunks"][i] for i in params["p_chunk_ids"]]
         rows = self.tables["conversation_exchanges"]
         rows.append(
@@ -267,7 +347,7 @@ class FakeSupabase:
                     {
                         "position": position,
                         "document_chunks": chunk
-                        | {"documents": {"filename": names[chunk["document_id"]]}},
+                        | {"documents": documents[chunk["document_id"]]},
                     }
                     for position, chunk in enumerate(chunks, start=1)
                 ],
