@@ -23,12 +23,12 @@ type Props = {
 };
 
 const ITEM =
-  "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-hover aria-[current]:bg-hover";
+  "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-hover aria-[current]:bg-hover";
 
 export function Sidebar(props: Props) {
   const { company, companies, email, view, chats, activeKey } = props;
   return (
-    <aside className="fixed inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-edge bg-side text-[0.9375rem] shadow-xl lg:static lg:shrink-0 lg:shadow-none">
+    <aside className="flex h-full w-72 flex-col border-r border-edge bg-side text-[0.9375rem]">
       <div className="flex items-center justify-between py-3 pr-2 pl-4">
         <span className="text-lg font-semibold">RAG Empresas</span>
         <button
@@ -85,7 +85,7 @@ export function Sidebar(props: Props) {
                 return (
                   <li
                     key={chat.key}
-                    className={`group flex items-center rounded-lg pr-1 hover:bg-hover ${current ? "bg-hover" : ""}`}
+                    className={`group flex animate-appear items-center rounded-lg pr-1 hover:bg-hover ${current ? "bg-hover" : ""}`}
                   >
                     <button
                       type="button"

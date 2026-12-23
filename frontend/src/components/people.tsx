@@ -56,7 +56,7 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
 
   return (
     <div className="flex-1 overflow-y-auto px-4">
-      <div className="mx-auto max-w-2xl py-10">
+      <div className="mx-auto max-w-2xl animate-rise py-10">
         <h1 className="text-2xl font-semibold">Personas</h1>
         <p className="mt-3 text-sm text-faded">
           Quienes están en la empresa pueden ver los documentos, subir otros y hacer preguntas.

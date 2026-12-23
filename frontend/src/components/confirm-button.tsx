@@ -39,7 +39,7 @@ export function ConfirmButton({ action, subject, onConfirm }: Props) {
           {action}
         </button>
       ) : (
-        <span className="flex gap-1">
+        <span className="flex animate-appear gap-1">
           <button
             type="button"
             autoFocus

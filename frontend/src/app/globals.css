@@ -13,6 +13,78 @@
   --color-pen: #1f45c4; /* acciones */
   --color-marker: #ffe97a; /* solo para pasajes citados */
   --color-fault: #a8231c; /* errores */
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-appear: appear 400ms var(--ease-out) backwards;
+  --animate-rise: rise 400ms var(--ease-out) backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* En pantalla ancha el panel empuja la conversación; en el celular la tapa. */
+@keyframes panel-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes panel-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes panel-in-wide {
+  from {
+    width: 0;
+  }
+}
+
+@keyframes panel-out-wide {
+  to {
+    width: 0;
+  }
+}
+
+/* Dura casi nada en vez de quitarse, para que `animationend` se siga avisando. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Al hacer la primera pregunta, el cuadro baja desde el centro hasta el pie. */
+::view-transition-group(composer) {
+  animation-duration: 450ms;
+  animation-timing-function: var(--ease-out);
 }
 
 :root {
@@ -44,6 +116,19 @@ select {
     border-radius: 10px;
     background: var(--color-sheet);
     padding: 0.625rem 0.875rem;
+  }
+
+  .button,
+  .icon-button {
+    transition:
+      background-color 150ms,
+      color 150ms,
+      transform 150ms;
+  }
+
+  .button:active:not(:disabled),
+  .icon-button:active {
+    transform: scale(0.96);
   }
 
   .button {
@@ -81,6 +166,33 @@ select {
   .icon-button:hover {
     background: var(--color-hover);
     color: var(--color-ink);
+  }
+
+  .shimmer {
+    background: linear-gradient(90deg, var(--color-faded) 40%, #c9c5b8 50%, var(--color-faded) 60%)
+      0 0 / 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: shimmer 1.8s linear infinite;
+  }
+
+  .panel {
+    animation: panel-in 300ms var(--ease-out);
+  }
+
+  .panel[data-closing] {
+    animation: panel-out 200ms ease-in forwards;
+  }
+
+  @media (min-width: 64rem) {
+    .panel {
+      animation-name: panel-in-wide;
+    }
+
+    .panel[data-closing] {
+      animation-name: panel-out-wide;
+    }
   }
 
   .marked {

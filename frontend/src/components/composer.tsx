@@ -36,18 +36,18 @@ export function Composer({ store, attachedIds, busy, onFiles, onAsk }: Props) {
   return (
     <form
       onSubmit={submit}
-      className="rounded-2xl border border-edge bg-sheet p-3 shadow-[0_4px_20px_rgb(35_34_31/0.05)] focus-within:border-faded"
+      className="rounded-2xl border border-edge bg-sheet p-3 shadow-[0_4px_20px_rgb(35_34_31/0.05)] transition-colors [view-transition-name:composer] focus-within:border-faded"
     >
       <div aria-live="polite" className="text-sm">
         {(attached.length > 0 || store.uploading) && (
           <ul className="mb-2 flex flex-wrap gap-2">
             {store.uploading && (
-              <li className="max-w-full truncate rounded-lg bg-side px-3 py-1.5">
+              <li className="max-w-full animate-rise truncate rounded-lg bg-side px-3 py-1.5">
                 {store.uploading} <span className="text-faded">Subiendo…</span>
               </li>
             )}
             {attached.map(({ id, filename, status, error_message }) => (
-              <li key={id} className="max-w-full rounded-lg bg-side px-3 py-1.5 break-words">
+              <li key={id} className="max-w-full animate-rise rounded-lg bg-side px-3 py-1.5 break-words">
                 {filename}{" "}
                 <span className={status === "failed" ? "text-fault" : "text-faded"}>
                   {STATUS[status]}
@@ -88,7 +88,7 @@ export function Composer({ store, attachedIds, busy, onFiles, onAsk }: Props) {
           aria-label="Enviar pregunta"
           title="Enviar pregunta"
           disabled={!canSend}
-          className="grid size-9 place-items-center rounded-lg bg-pen text-white hover:bg-[#18379f] disabled:opacity-40"
+          className="grid size-9 place-items-center rounded-lg bg-pen text-white transition hover:bg-[#18379f] active:scale-90 disabled:opacity-40"
         >
           <Icon name="send" />
         </button>

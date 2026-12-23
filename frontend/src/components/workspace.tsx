@@ -1,6 +1,7 @@
 "use client";
 
 import { type DragEvent, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Company, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
@@ -53,8 +54,14 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   }
 
   function ask(question: string) {
-    setActiveKey(chats.ask(question, activeKey));
-    clearAttachments();
+    const update = () => {
+      setActiveKey(chats.ask(question, activeKey));
+      clearAttachments();
+    };
+    // Solo la primera pregunta mueve el cuadro para escribir.
+    if (activeKey || !document.startViewTransition) return update();
+    // Si el navegador saltea la animación, el cambio se hace igual.
+    document.startViewTransition(() => flushSync(update)).ready.catch(() => {});
   }
 
   async function removeChat(key: string) {
@@ -75,30 +82,32 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
   return (
     <div className="flex h-dvh">
-      {sidebarOpen && (
-        <>
-          <button
-            type="button"
-            aria-label="Cerrar barra lateral"
-            onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 z-10 bg-ink/30 lg:hidden"
-          />
-          <Sidebar
-            company={company}
-            companies={companies}
-            email={user.email}
-            view={view}
-            chats={chats}
-            activeKey={activeKey}
-            onNewChat={() => open("chat")}
-            onOpenChat={(key) => open("chat", key)}
-            onRemoveChat={removeChat}
-            onOpenView={(next) => open(next)}
-            onSelectCompany={onSelectCompany}
-            onClose={() => setSidebarOpen(false)}
-          />
-        </>
-      )}
+      <button
+        type="button"
+        aria-label="Cerrar barra lateral"
+        inert={!sidebarOpen}
+        onClick={() => setSidebarOpen(false)}
+        className={`fixed inset-0 z-10 bg-ink/30 transition-opacity duration-300 lg:hidden ${sidebarOpen ? "" : "opacity-0"}`}
+      />
+      <div
+        inert={!sidebarOpen}
+        className={`fixed inset-y-0 left-0 z-20 transition-[translate,width] duration-300 ease-out lg:static lg:shrink-0 lg:overflow-hidden ${sidebarOpen ? "shadow-xl lg:w-72 lg:shadow-none" : "-translate-x-full lg:w-0 lg:translate-x-0"}`}
+      >
+        <Sidebar
+          company={company}
+          companies={companies}
+          email={user.email}
+          view={view}
+          chats={chats}
+          activeKey={activeKey}
+          onNewChat={() => open("chat")}
+          onOpenChat={(key) => open("chat", key)}
+          onRemoveChat={removeChat}
+          onOpenView={(next) => open(next)}
+          onSelectCompany={onSelectCompany}
+          onClose={() => setSidebarOpen(false)}
+        />
+      </div>
 
       <main
         onDragOver={(event) => {
@@ -113,7 +122,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         className="relative flex min-w-0 flex-1 flex-col"
       >
         {!sidebarOpen && (
-          <div className="flex gap-1 p-2">
+          <div className="flex animate-appear gap-1 p-2">
             <button
               type="button"
               aria-label="Mostrar barra lateral"
@@ -152,7 +161,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         )}
         {view === "people" && <People companyId={company.id} userId={user.id} />}
         {dragging && (
-          <div className="pointer-events-none absolute inset-3 grid place-items-center rounded-2xl border-2 border-dashed border-pen bg-page/90 text-lg font-medium">
+          <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-2xl border-2 border-dashed border-pen bg-page/90 text-lg font-medium">
             Soltá los archivos para subirlos
           </div>
         )}

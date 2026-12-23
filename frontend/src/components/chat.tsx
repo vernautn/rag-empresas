@@ -5,6 +5,7 @@ import type { Source } from "@/lib/api";
 import { type Conversation, isAnswering } from "@/lib/use-conversations";
 import type { DocumentsState } from "@/lib/use-documents";
 import { Composer } from "./composer";
+import { Exchange } from "./exchange";
 
 type Props = {
   conversation?: Conversation;
@@ -22,10 +23,14 @@ export function Chat(props: Props) {
   const exchanges = conversation?.exchanges ?? [];
   const busy = conversation ? isAnswering(conversation) : false;
   const latest = useRef<HTMLElement>(null);
+  const shown = useRef(0);
 
   // Muestra la última pregunta arriba, para leer la respuesta desde el principio.
   useEffect(() => {
-    latest.current?.scrollIntoView({ block: "start" });
+    const continuing = shown.current > 0;
+    shown.current = exchanges.length;
+    const smooth = continuing && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    latest.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "instant" });
   }, [exchanges.length]);
 
   const composer = <Composer {...rest} busy={busy} onAsk={onAsk} />;
@@ -41,7 +46,7 @@ export function Chat(props: Props) {
             </button>
           </p>
         ) : (
-          <p className="text-faded">Abriendo el chat…</p>
+          <p className="shimmer w-fit">Abriendo el chat…</p>
         )}
       </div>
     );
@@ -51,11 +56,11 @@ export function Chat(props: Props) {
     return (
       <div className="flex-1 overflow-y-auto px-4">
         <div className="mx-auto max-w-2xl pt-[24vh] pb-10">
-          <h1 className="mb-8 text-center text-3xl font-semibold text-balance">
+          <h1 className="mb-8 animate-rise text-center text-3xl font-semibold text-balance">
             ¿Qué necesitás saber?
           </h1>
           {composer}
-          <p className="mt-4 text-center text-sm text-balance text-faded">
+          <p className="mt-4 animate-appear text-center text-sm text-balance text-faded">
             {rest.store.documents?.length === 0
               ? "Todavía no hay documentos. Subí el primero con el botón + o arrastralo hasta acá."
               : "Cada respuesta sale de los documentos de la empresa y muestra de dónde se sacó."}
@@ -67,65 +72,23 @@ export function Chat(props: Props) {
 
   return (
     <>
-      <div className="flex-1 overflow-y-auto px-4">
+      <div className="[container-type:size] flex-1 overflow-y-auto px-4">
         <div aria-live="polite" className="mx-auto max-w-2xl pt-4 pb-10">
-          {exchanges.map(({ key, question, answer, error }, index) => (
-            <article
-              key={key}
-              ref={index === exchanges.length - 1 ? latest : undefined}
-              className="scroll-mt-4 pb-8"
-            >
-              <h2 className="ml-auto w-fit max-w-[85%] rounded-2xl bg-hover px-4 py-2.5 break-words whitespace-pre-line">
-                {question}
-              </h2>
-              <div className="mt-6 px-1">
-                {answer && (
-                  <>
-                    <p className="leading-7 break-words whitespace-pre-line">
-                      {answer.answer}
-                    </p>
-                    {answer.sources.length > 0 && (
-                      <ul aria-label="Fuentes" className="mt-4 flex flex-wrap gap-2 text-sm">
-                        {answer.sources.map((source, position) => (
-                          <li key={position} className="max-w-full">
-                            <button
-                              type="button"
-                              aria-pressed={source === selected}
-                              onClick={() => onSelectSource(source)}
-                              className="flex max-w-full gap-2 rounded-lg border border-edge bg-sheet px-3 py-1.5 text-left hover:bg-marker aria-pressed:bg-marker"
-                            >
-                              <span className="truncate">{source.filename}</span>
-                              {source.page_number !== null && (
-                                <span className="shrink-0 text-faded">
-                                  pág. {source.page_number}
-                                </span>
-                              )}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                )}
-                {error && (
-                  <div role="alert">
-                    <p className="text-fault">{error}</p>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onAsk(question)}
-                      className="link mt-2 disabled:text-faded"
-                    >
-                      Preguntar de nuevo
-                    </button>
-                  </div>
-                )}
-                {!answer && !error && (
-                  <p className="text-faded motion-safe:animate-pulse">Buscando en los documentos…</p>
-                )}
-              </div>
-            </article>
-          ))}
+          {exchanges.map((exchange, index) => {
+            const isLatest = index === exchanges.length - 1;
+            return (
+              <Exchange
+                key={exchange.key}
+                exchange={exchange}
+                ref={isLatest ? latest : undefined}
+                isLatest={isLatest}
+                busy={busy}
+                selected={selected}
+                onAsk={onAsk}
+                onSelectSource={onSelectSource}
+              />
+            );
+          })}
         </div>
       </div>
       <div className="px-4 pb-3">

@@ -14,7 +14,7 @@ export function Documents({ store, onFiles, onRemove }: Props) {
   const { documents, loadError, uploading, rejected, refresh } = store;
   return (
     <div className="flex-1 overflow-y-auto px-4">
-      <div className="mx-auto max-w-2xl py-10">
+      <div className="mx-auto max-w-2xl animate-rise py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold">Documentos</h1>
           <UploadButton
