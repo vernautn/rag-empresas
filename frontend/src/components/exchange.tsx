@@ -1,12 +1,15 @@
 "use client";
 
-import { type Ref, useState } from "react";
+import { type Ref, useEffect, useState } from "react";
 import type { Source } from "@/lib/api";
 import type { Exchange as ExchangeData } from "@/lib/use-conversations";
+import { FileCard } from "./file-card";
 
 /** Las palabras aparecen de a una, pero una respuesta larga no tarda más que esto. */
 const WORD_MS = 35;
 const MAX_REVEAL_MS = 1800;
+/** Después de esto, avisa que armar un archivo lleva más tiempo. */
+const LONG_WAIT_MS = 9000;
 
 type Props = {
   exchange: ExchangeData;
@@ -26,6 +29,11 @@ export function Exchange(props: Props) {
 
   const words = answer?.answer.split(/(\s+)/) ?? [];
   const step = Math.min(WORD_MS, MAX_REVEAL_MS / Math.max(words.length / 2, 1));
+  // Lo que va debajo del texto entra cuando termina de aparecer.
+  const afterText = {
+    className: live ? "mt-4 animate-rise" : "mt-4",
+    style: live ? { animationDelay: `${(words.length / 2) * step}ms` } : undefined,
+  };
 
   return (
     <article
@@ -55,11 +63,16 @@ export function Exchange(props: Props) {
                   ))
                 : answer.answer}
             </p>
+            {answer.file && (
+              <div {...afterText}>
+                <FileCard file={answer.file} />
+              </div>
+            )}
             {answer.sources.length > 0 && (
               <ul
                 aria-label="Fuentes"
-                className={`mt-4 flex flex-wrap gap-2 text-sm ${live ? "animate-rise" : ""}`}
-                style={live ? { animationDelay: `${(words.length / 2) * step}ms` } : undefined}
+                className={`${afterText.className} flex flex-wrap gap-2 text-sm`}
+                style={afterText.style}
               >
                 {answer.sources.map((source, position) => (
                   <li key={position} className="max-w-full">
@@ -93,8 +106,23 @@ export function Exchange(props: Props) {
             </button>
           </div>
         )}
-        {!answer && !error && <p className="shimmer w-fit">Buscando en los documentos…</p>}
+        {!answer && !error && <Waiting />}
       </div>
     </article>
+  );
+}
+
+function Waiting() {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLong(true), LONG_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p className="shimmer w-fit">
+      {long
+        ? "Sigo trabajando. Si pediste un archivo, puede tardar un par de minutos…"
+        : "Buscando en los documentos…"}
+    </p>
   );
 }

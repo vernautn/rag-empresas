@@ -7,6 +7,7 @@ from PIL import Image
 from supabase import AuthApiError
 
 from app.ai import Answer
+from app.files import ExcelContent, WordContent
 
 
 def make_pdf(*page_texts: str) -> bytes:
@@ -55,6 +56,7 @@ class FakeQuery:
         self.db, self.name = db, table
         self.action, self.payload = "select", None
         self.filters: list[tuple[str, object]] = []
+        self.allowed: tuple[str, list] | None = None
         self.window: tuple[int, int] | None = None
         self.newest_first = False
 
@@ -75,6 +77,10 @@ class FakeQuery:
 
     def eq(self, column: str, value: object) -> "FakeQuery":
         self.filters.append((column, value))
+        return self
+
+    def in_(self, column: str, values: list) -> "FakeQuery":
+        self.allowed = (column, values)
         return self
 
     def limit(self, count: int) -> "FakeQuery":
@@ -105,10 +111,19 @@ class FakeQuery:
             if self.name == "company_invitations":
                 company = {"name": "Empresa"}
                 new = [{"id": str(uuid4()), "companies": company} | row for row in new]
+            if self.name == "exchange_files":
+                for row in new:
+                    exchange = self.db.tables["conversation_exchanges"][row["exchange_id"] - 1]
+                    exchange["exchange_files"] = {"name": row["name"]}
+                    key = "conversation_exchanges.conversation_id"
+                    row[key] = exchange["conversation_id"]
             rows.extend(new)
             return SimpleNamespace(data=[dict(row) for row in new])
 
         found = [r for r in rows if all(r[c] == v for c, v in self.filters)]
+        if self.allowed:
+            column, values = self.allowed
+            found = [r for r in found if r[column] in values]
         if self.action == "update":
             for row in found:
                 row.update(self.payload)
@@ -146,6 +161,7 @@ class FakeSupabase:
             "document_chunks": [],
             "conversations": [],
             "conversation_exchanges": [],
+            "exchange_files": [],
         }
         self.unconfirmed: set[str] = set()
         self.files: dict[str, bytes] = {}
@@ -197,8 +213,21 @@ class FakeSupabase:
         if name == "save_exchange":
             data = self._save_exchange(params)
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
-        assert name == "match_document_chunks"
         ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
+        for index, chunk in enumerate(self.tables["document_chunks"]):
+            chunk["id"] = index
+        if name == "rank_documents":
+            texts: dict[str, int] = {}
+            for c in self.tables["document_chunks"]:
+                if c["company_id"] == params["p_company_id"] and c["document_id"] in ready:
+                    size = len(c["content"])
+                    texts[c["document_id"]] = texts.get(c["document_id"], 0) + size
+            data = [
+                {"document_id": i, "filename": ready[i]["filename"], "char_count": n}
+                for i, n in texts.items()
+            ]
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
+        assert name == "match_document_chunks"
         found = [
             {
                 "chunk_id": index,
@@ -242,6 +271,7 @@ class FakeSupabase:
                     }
                     for position, chunk in enumerate(chunks, start=1)
                 ],
+                "exchange_files": None,
             }
         )
         return [{"conversation_id": conversation_id, "exchange_id": len(rows)}]
@@ -276,6 +306,7 @@ class FakeAI:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.sources = [1]
+        self.file: ExcelContent | WordContent | None = None
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
         self.history: list[dict] | None = None
@@ -301,7 +332,17 @@ class FakeAI:
     def answer(self, question: str, fragments: list[dict]) -> Answer:
         self.answered = question
         self.seen = fragments
-        return Answer(answer="Respuesta", sources=self.sources)
+        file_format = "none"
+        if self.file:
+            file_format = "xlsx" if isinstance(self.file, ExcelContent) else "docx"
+        return Answer(answer="Respuesta", sources=self.sources, file_format=file_format)
+
+    def build_file(
+        self, request: str, fragments: list[dict], _file_format: str
+    ) -> ExcelContent | WordContent:
+        self.answered = request
+        self.seen = fragments
+        return self.file
 
     def _maybe_fail(self) -> None:
         if self.error:

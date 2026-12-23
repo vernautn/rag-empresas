@@ -55,10 +55,10 @@ export function useConversations(companyId: string) {
     change(key, (item) => ({ ...item, loadError: undefined }));
     try {
       const saved = await getExchanges(companyId, conversation.id);
-      const exchanges = saved.map(({ id, question, answer, sources }) => ({
+      const exchanges = saved.map(({ id, question, answer, sources, file }) => ({
         key: `saved-${id}`,
         question,
-        answer: { answer, sources },
+        answer: { answer, sources, file },
       }));
       change(key, (item) => ({ ...item, exchanges: item.exchanges ?? exchanges }));
     } catch (cause) {
@@ -88,8 +88,8 @@ export function useConversations(companyId: string) {
         ),
       }));
     askQuestion(companyId, question, current?.id).then(
-      ({ answer, sources, conversation_id }) =>
-        finish({ answer: { answer, sources } }, conversation_id),
+      ({ answer, sources, file, conversation_id }) =>
+        finish({ answer: { answer, sources, file } }, conversation_id),
       (cause) => finish({ error: errorMessage(cause) }),
     );
     return conversationKey;

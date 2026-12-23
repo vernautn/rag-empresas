@@ -7,7 +7,8 @@ from supabase import Client
 
 from app.ai import AIDep, AIError
 from app.auth import MembershipDep, SupabaseDep
-from app.conversations import Exchange, require_conversation
+from app.conversations import Exchange, file_link, require_conversation
+from app.file_requests import create_file
 
 router = APIRouter(prefix="/companies/{company_id}/questions", tags=["preguntas"])
 
@@ -32,6 +33,7 @@ def ask_question(
 ) -> dict:
     question = body.question.replace("\x00", "")
     history = []
+    file = None
     if body.conversation_id:
         require_conversation(supabase, membership, body.conversation_id)
         history = _recent_exchanges(supabase, body.conversation_id)
@@ -39,12 +41,13 @@ def ask_question(
     try:
         # "¿Y a quién?" no sirve para buscar: primero se completa con lo que se venía hablando.
         full_question = ai.complete_question(question, history) if history else question
+        embedding = ai.embed_query(full_question)
         fragments = (
             supabase.rpc(
                 "match_document_chunks",
                 {
                     "p_company_id": membership.company_id,
-                    "p_query_embedding": ai.embed_query(full_question),
+                    "p_query_embedding": embedding,
                     "p_match_count": MATCH_COUNT,
                 },
             )
@@ -53,10 +56,21 @@ def ask_question(
         )
         if fragments:
             result = ai.answer(full_question, fragments)
-            answer = result.answer
-            # El modelo podría citar un número repetido o inexistente.
-            numbers = dict.fromkeys(result.sources)
-            sources = [fragments[n - 1] for n in numbers if 1 <= n <= len(fragments)]
+            if result.file_format == "none":
+                answer = result.answer
+                # El modelo podría citar un número repetido o inexistente.
+                numbers = dict.fromkeys(result.sources)
+                sources = [fragments[n - 1] for n in numbers if 1 <= n <= len(fragments)]
+            else:
+                created = create_file(
+                    supabase,
+                    ai,
+                    membership.company_id,
+                    full_question,
+                    embedding,
+                    result.file_format,
+                )
+                answer, sources, file = created.answer, created.sources, created.file
         else:
             answer, sources = "Todavía no hay documentos listos para consultar.", []
     except AIError as error:
@@ -79,23 +93,41 @@ def ask_question(
     )
     if not saved:
         raise HTTPException(404, "Este chat se borró mientras se respondía la pregunta")
+    exchange_id, conversation_id = saved[0]["exchange_id"], saved[0]["conversation_id"]
+    if file:
+        supabase.table("exchange_files").insert(
+            {
+                "exchange_id": exchange_id,
+                "name": file.filename,
+                "content": file.model_dump(mode="json"),
+            }
+        ).execute()
     return {
-        "id": saved[0]["exchange_id"],
-        "conversation_id": saved[0]["conversation_id"],
+        "id": exchange_id,
+        "conversation_id": conversation_id,
         "question": question,
         "answer": answer,
         "sources": sources,
+        "file": file
+        and file_link(membership, conversation_id, exchange_id, file.filename),
     }
 
 
 def _recent_exchanges(supabase: Client, conversation_id: UUID) -> list[dict]:
     rows = (
         supabase.table("conversation_exchanges")
-        .select("question, answer")
+        .select("question, answer, exchange_files(name)")
         .eq("conversation_id", str(conversation_id))
         .order("id", desc=True)
         .limit(HISTORY_COUNT)
         .execute()
         .data
     )
-    return [{"question": r["question"], "answer": r["answer"]} for r in reversed(rows)]
+    return [
+        {
+            "question": row["question"],
+            "answer": row["answer"],
+            "file": row["exchange_files"] and row["exchange_files"]["name"],
+        }
+        for row in reversed(rows)
+    ]

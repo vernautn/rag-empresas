@@ -1,10 +1,13 @@
+from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Path, Response
 from pydantic import BaseModel
 from supabase import Client
 
 from app.auth import Membership, MembershipDep, SupabaseDep
+from app.files import GeneratedFile
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
 
@@ -23,11 +26,17 @@ class Conversation(BaseModel):
     title: str
 
 
+class FileLink(BaseModel):
+    name: str
+    path: str
+
+
 class Exchange(BaseModel):
     id: int
     question: str
     answer: str
     sources: list[Source]
+    file: FileLink | None
 
 
 @router.get("", response_model=list[Conversation])
@@ -53,7 +62,8 @@ def get_exchanges(
         supabase.table("conversation_exchanges")
         .select(
             "id, question, answer, exchange_sources(position, "
-            "document_chunks(document_id, page_number, content, documents(filename)))"
+            "document_chunks(document_id, page_number, content, documents(filename))), "
+            "exchange_files(name)"
         )
         .eq("conversation_id", str(conversation_id))
         .order("id")
@@ -67,10 +77,41 @@ def get_exchanges(
                 source["document_chunks"]
                 | {"filename": source["document_chunks"]["documents"]["filename"]}
                 for source in sorted(row["exchange_sources"], key=lambda s: s["position"])
-            ]
+            ],
+            "file": row["exchange_files"]
+            and file_link(
+                membership, conversation_id, row["id"], row["exchange_files"]["name"]
+            ),
         }
         for row in rows
     ]
+
+
+@router.get("/{conversation_id}/files/{exchange_id}", response_class=Response)
+def download_file(
+    conversation_id: UUID,
+    exchange_id: Annotated[int, Path(ge=1, lt=2**63)],
+    membership: MembershipDep,
+    supabase: SupabaseDep,
+) -> Response:
+    require_conversation(supabase, membership, conversation_id)
+    rows = (
+        supabase.table("exchange_files")
+        .select("name, content, conversation_exchanges!inner(conversation_id)")
+        .eq("exchange_id", exchange_id)
+        .eq("conversation_exchanges.conversation_id", str(conversation_id))
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(404, "Archivo no encontrado")
+    file = GeneratedFile.model_validate(rows[0]["content"])
+    disposition = f"attachment; filename*=UTF-8''{quote(rows[0]['name'])}"
+    return Response(
+        file.render(),
+        media_type=file.media_type,
+        headers={"Content-Disposition": disposition},
+    )
 
 
 @router.delete("/{conversation_id}", status_code=204)
@@ -79,6 +120,13 @@ def delete_conversation(
 ) -> None:
     require_conversation(supabase, membership, conversation_id)
     supabase.table("conversations").delete().eq("id", str(conversation_id)).execute()
+
+
+def file_link(
+    membership: Membership, conversation_id: UUID | str, exchange_id: int, name: str
+) -> dict:
+    path = f"/companies/{membership.company_id}/conversations/{conversation_id}"
+    return {"name": name, "path": f"{path}/files/{exchange_id}"}
 
 
 def require_conversation(

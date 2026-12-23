@@ -30,3 +30,11 @@ def split_text(
         if space != -1:
             start = space + 1
     return chunks
+
+
+def without_overlap(previous: str, chunk: str, overlap: int = CHUNK_OVERLAP) -> str:
+    """Quita del comienzo de `chunk` lo que ya estaba al final de `previous`."""
+    for length in range(min(overlap, len(previous), len(chunk)), 0, -1):
+        if previous.endswith(chunk[:length]):
+            return chunk[length:].lstrip()
+    return chunk

@@ -30,7 +30,10 @@ export type Invitation = { id: string; email: string };
 
 export type ReceivedInvitation = { id: string; company_name: string };
 
-export type Answer = { answer: string; sources: Source[] };
+/** Archivo que armó la IA. `path` es la ruta de la API para descargarlo. */
+export type GeneratedFile = { name: string; path: string };
+
+export type Answer = { answer: string; sources: Source[]; file: GeneratedFile | null };
 
 export type SavedConversation = { id: string; title: string };
 
@@ -45,7 +48,7 @@ export function errorMessage(error: unknown): string {
     : "Algo falló. Probá de nuevo en unos segundos.";
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const { data } = await supabase.auth.getSession();
   const headers = new Headers(init.headers);
   if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
@@ -56,8 +59,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError("No hay conexión con el servidor. Revisá que esté encendido.");
   }
-  const body = await response.json().catch(() => null);
   if (!response.ok) {
+    const body = await response.json().catch(() => null);
     // FastAPI manda `detail` como lista en los errores de validación.
     throw new ApiError(
       typeof body?.detail === "string"
@@ -65,7 +68,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         : "El servidor no pudo completar el pedido. Probá de nuevo.",
     );
   }
-  return body as T;
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  return (response.status === 204 ? null : await response.json()) as T;
 }
 
 const postJson = (body: unknown): RequestInit => ({
@@ -107,6 +115,16 @@ export const listConversations = (companyId: string) =>
 
 export const getExchanges = (companyId: string, id: string) =>
   request<SavedExchange[]>(`/companies/${companyId}/conversations/${id}`);
+
+export async function downloadFile({ name, path }: GeneratedFile) {
+  const url = URL.createObjectURL(await (await send(path)).blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  // El navegador necesita la dirección hasta que empieza la descarga.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export const deleteConversation = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/conversations/${id}`);
