@@ -69,6 +69,16 @@ def test_rejects_invalid_answers(text: str | None) -> None:
         ai.answer("hola", [])
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [('{"question": "¿Abre hoy?"}', "¿Abre hoy?"), ('{"question": " "}', "¿Y hoy?")],
+)
+def test_completes_question_or_keeps_the_original(text: str, expected: str) -> None:
+    ai = make_ai(generate_content=lambda **_: SimpleNamespace(text=text))
+    history = [{"question": "¿Cuándo abre?", "answer": "A las 8"}]
+    assert ai.complete_question("¿Y hoy?", history) == expected
+
+
 def test_transcribe_returns_text_and_rejects_truncated_output() -> None:
     ok = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Hola"}'))
     assert ok.transcribe(b"imagen", "image/jpeg") == "Hola"

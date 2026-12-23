@@ -1,7 +1,8 @@
 "use client";
 
-import { type DragEvent, useRef, useState } from "react";
-import { type Answer, askQuestion, type Company, errorMessage, type Source } from "@/lib/api";
+import { type DragEvent, useState } from "react";
+import type { Company, Source } from "@/lib/api";
+import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
 import type { User } from "./app";
 import { Chat } from "./chat";
@@ -12,8 +13,6 @@ import { Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
 
 export type View = "chat" | "documents" | "people";
-export type Exchange = { id: number; question: string; answer?: Answer; error?: string };
-export type Conversation = { id: number; exchanges: Exchange[] };
 
 type Props = {
   company: Company;
@@ -26,23 +25,23 @@ const isWide = () => window.matchMedia("(min-width: 64rem)").matches;
 
 export function Workspace({ company, companies, user, onSelectCompany }: Props) {
   const store = useDocuments(company.id);
+  const chats = useConversations(company.id);
   const [view, setView] = useState<View>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(isWide);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<number>();
+  const [activeKey, setActiveKey] = useState<string>();
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
   const [source, setSource] = useState<Source>();
   const [dragging, setDragging] = useState(false);
-  const nextId = useRef(0);
 
   function clearAttachments() {
     setAttachedIds([]);
     store.clearRejected();
   }
 
-  function open(next: View, conversationId?: number) {
+  function open(next: View, chatKey?: string) {
     setView(next);
-    setActiveId(conversationId);
+    setActiveKey(chatKey);
+    if (chatKey) void chats.load(chatKey);
     clearAttachments();
     setSource(undefined);
     if (!isWide()) setSidebarOpen(false);
@@ -53,34 +52,19 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     setAttachedIds((all) => [...all, ...ids]);
   }
 
-  async function ask(question: string) {
-    const exchangeId = nextId.current++;
-    const conversationId = activeId ?? nextId.current++;
-    const change = (update: (exchanges: Exchange[]) => Exchange[]) =>
-      setConversations((all) =>
-        all.map((item) =>
-          item.id === conversationId ? { ...item, exchanges: update(item.exchanges) } : item,
-        ),
-      );
-
-    const exchange = { id: exchangeId, question };
-    if (activeId === undefined) {
-      setConversations((all) => [{ id: conversationId, exchanges: [exchange] }, ...all]);
-      setActiveId(conversationId);
-    } else {
-      change((exchanges) => [...exchanges, exchange]);
-    }
+  function ask(question: string) {
+    setActiveKey(chats.ask(question, activeKey));
     clearAttachments();
+  }
 
-    let result: Partial<Exchange>;
-    try {
-      result = { answer: await askQuestion(company.id, question) };
-    } catch (cause) {
-      result = { error: errorMessage(cause) };
-    }
-    change((exchanges) =>
-      exchanges.map((item) => (item.id === exchangeId ? { ...item, ...result } : item)),
-    );
+  async function removeChat(key: string) {
+    await chats.remove(key);
+    if (key === activeKey) open("chat");
+  }
+
+  async function removeDocument(id: string) {
+    await store.remove(id);
+    chats.forgetDocument(id);
   }
 
   function drop(event: DragEvent) {
@@ -104,11 +88,12 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             companies={companies}
             email={user.email}
             view={view}
-            conversations={conversations}
-            activeId={activeId}
+            chats={chats}
+            activeKey={activeKey}
             onNewChat={() => open("chat")}
-            onOpenChat={(id) => open("chat", id)}
-            onOpenView={open}
+            onOpenChat={(key) => open("chat", key)}
+            onRemoveChat={removeChat}
+            onOpenView={(next) => open(next)}
             onSelectCompany={onSelectCompany}
             onClose={() => setSidebarOpen(false)}
           />
@@ -151,17 +136,20 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         )}
         {view === "chat" && (
           <Chat
-            key={activeId ?? "new"}
-            conversation={conversations.find(({ id }) => id === activeId)}
+            key={activeKey ?? "new"}
+            conversation={chats.conversations.find(({ key }) => key === activeKey)}
             store={store}
             attachedIds={attachedIds}
             selected={source}
             onFiles={upload}
             onAsk={ask}
+            onRetryLoad={() => activeKey && chats.load(activeKey)}
             onSelectSource={setSource}
           />
         )}
-        {view === "documents" && <Documents store={store} onFiles={upload} />}
+        {view === "documents" && (
+          <Documents store={store} onFiles={upload} onRemove={removeDocument} />
+        )}
         {view === "people" && <People companyId={company.id} userId={user.id} />}
         {dragging && (
           <div className="pointer-events-none absolute inset-3 grid place-items-center rounded-2xl border-2 border-dashed border-pen bg-page/90 text-lg font-medium">

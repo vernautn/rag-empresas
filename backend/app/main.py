@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.companies import router as companies_router
 from app.config import ServerSettings
+from app.conversations import router as conversations_router
 from app.documents import router as documents_router
 from app.people import router as people_router
 from app.questions import router as questions_router
@@ -15,6 +16,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(companies_router)
+app.include_router(conversations_router)
 app.include_router(documents_router)
 app.include_router(people_router)
 app.include_router(questions_router)

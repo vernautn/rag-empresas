@@ -32,6 +32,10 @@ export type ReceivedInvitation = { id: string; company_name: string };
 
 export type Answer = { answer: string; sources: Source[] };
 
+export type SavedConversation = { id: string; title: string };
+
+export type SavedExchange = Answer & { id: number; question: string };
+
 /** Su mensaje se le puede mostrar al usuario. */
 export class ApiError extends Error {}
 
@@ -87,13 +91,25 @@ export function uploadDocument(companyId: string, file: File) {
   });
 }
 
-export const askQuestion = (companyId: string, question: string) =>
-  request<Answer>(`/companies/${companyId}/questions`, postJson({ question }));
+export const askQuestion = (companyId: string, question: string, conversationId?: string) =>
+  request<SavedExchange & { conversation_id: string }>(
+    `/companies/${companyId}/questions`,
+    postJson({ question, conversation_id: conversationId }),
+  );
 
 const remove = (path: string) => request<null>(path, { method: "DELETE" });
 
 export const deleteDocument = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/documents/${id}`);
+
+export const listConversations = (companyId: string) =>
+  request<SavedConversation[]>(`/companies/${companyId}/conversations`);
+
+export const getExchanges = (companyId: string, id: string) =>
+  request<SavedExchange[]>(`/companies/${companyId}/conversations/${id}`);
+
+export const deleteConversation = (companyId: string, id: string) =>
+  remove(`/companies/${companyId}/conversations/${id}`);
 
 export const listPeople = (companyId: string) =>
   request<People>(`/companies/${companyId}/people`);

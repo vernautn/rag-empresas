@@ -2,7 +2,7 @@
 
 Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: funciona en local, con login, alta de empresa, invitaciones, subida y borrado de documentos y preguntas con sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Faltan guardar los chats (se pierden al recargar y cada pregunta se responde por separado), recuperar la contraseña y publicarlo en internet.
+> Estado: funciona en local, con login, alta de empresa, invitaciones, subida y borrado de documentos y chats guardados que recuerdan lo anterior y muestran sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Faltan recuperar la contraseña y publicarlo en internet.
 
 ## Stack
 
@@ -34,7 +34,10 @@ API en http://localhost:8000 y documentación en http://localhost:8000/docs.
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano |
 | `GET /companies/{company_id}/documents` | Lista los documentos y su estado |
 | `DELETE /companies/{company_id}/documents/{document_id}` | Borra un documento; solo quien lo subió o un administrador |
-| `POST /companies/{company_id}/questions` | Responde una pregunta con los documentos de la empresa |
+| `POST /companies/{company_id}/questions` | Responde con los documentos de la empresa y guarda el intercambio; con `conversation_id`, sigue ese chat |
+| `GET /companies/{company_id}/conversations` | Lista los chats del usuario; nadie más los ve en la app |
+| `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat |
+| `DELETE /companies/{company_id}/conversations/{conversation_id}` | Borra un chat |
 | `GET /companies/{company_id}/people` | Lista los miembros y, a los administradores, las invitaciones pendientes |
 | `POST /companies/{company_id}/invitations` | Invita a un correo (administradores) |
 | `DELETE /companies/{company_id}/invitations/{invitation_id}` | Cancela una invitación (administradores) |

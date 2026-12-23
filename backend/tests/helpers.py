@@ -56,6 +56,7 @@ class FakeQuery:
         self.action, self.payload = "select", None
         self.filters: list[tuple[str, object]] = []
         self.window: tuple[int, int] | None = None
+        self.newest_first = False
 
     def select(self, _columns: str) -> "FakeQuery":
         return self
@@ -79,7 +80,8 @@ class FakeQuery:
     def limit(self, count: int) -> "FakeQuery":
         return self.range(0, count - 1)
 
-    def order(self, _column: str, *, desc: bool = False) -> "FakeQuery":
+    def order(self, column: str, *, desc: bool = False) -> "FakeQuery":
+        self.newest_first = desc and column == "id"
         return self
 
     def range(self, start: int, end: int) -> "FakeQuery":
@@ -112,8 +114,11 @@ class FakeQuery:
                 row.update(self.payload)
         elif self.action == "delete":
             self.db.tables[self.name] = [r for r in rows if r not in found]
-        elif self.window:
-            found = found[slice(*self.window)]
+        else:
+            if self.newest_first:
+                found = found[::-1]
+            if self.window:
+                found = found[slice(*self.window)]
         return SimpleNamespace(data=[dict(row) for row in found])
 
 
@@ -139,6 +144,8 @@ class FakeSupabase:
             "company_invitations": [],
             "documents": [],
             "document_chunks": [],
+            "conversations": [],
+            "conversation_exchanges": [],
         }
         self.unconfirmed: set[str] = set()
         self.files: dict[str, bytes] = {}
@@ -187,20 +194,57 @@ class FakeSupabase:
                 self.tables["company_members"].append(member)
                 data.append(member["companies"])
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
+        if name == "save_exchange":
+            data = self._save_exchange(params)
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         assert name == "match_document_chunks"
         ready = {d["id"]: d for d in self.tables["documents"] if d["status"] == "ready"}
         found = [
             {
+                "chunk_id": index,
                 "document_id": c["document_id"],
                 "filename": ready[c["document_id"]]["filename"],
                 "page_number": c["page_number"],
                 "content": c["content"],
                 "similarity": 1.0,
             }
-            for c in self.tables["document_chunks"]
+            for index, c in enumerate(self.tables["document_chunks"])
             if c["company_id"] == params["p_company_id"] and c["document_id"] in ready
         ][: params["p_match_count"]]
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=found))
+
+    def _save_exchange(self, params: dict) -> list[dict]:
+        conversation_id = params["p_conversation_id"]
+        if conversation_id is None:
+            conversation_id = str(uuid4())
+            self.tables["conversations"].append(
+                {
+                    "id": conversation_id,
+                    "company_id": params["p_company_id"],
+                    "user_id": params["p_user_id"],
+                    "title": params["p_question"],
+                }
+            )
+        names = {d["id"]: d["filename"] for d in self.tables["documents"]}
+        chunks = [self.tables["document_chunks"][i] for i in params["p_chunk_ids"]]
+        rows = self.tables["conversation_exchanges"]
+        rows.append(
+            {
+                "id": len(rows) + 1,
+                "conversation_id": conversation_id,
+                "question": params["p_question"],
+                "answer": params["p_answer"],
+                "exchange_sources": [
+                    {
+                        "position": position,
+                        "document_chunks": chunk
+                        | {"documents": {"filename": names[chunk["document_id"]]}},
+                    }
+                    for position, chunk in enumerate(chunks, start=1)
+                ],
+            }
+        )
+        return [{"conversation_id": conversation_id, "exchange_id": len(rows)}]
 
     def _get_user(self, token: str) -> SimpleNamespace:
         if token not in self.users:
@@ -234,6 +278,8 @@ class FakeAI:
         self.sources = [1]
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
+        self.history: list[dict] | None = None
+        self.embedded = self.answered = ""
 
     def embed_documents(self, _title: str, texts: list[str]) -> list[list[float]]:
         self._maybe_fail()
@@ -243,11 +289,17 @@ class FakeAI:
         self._maybe_fail()
         return self.transcript
 
-    def embed_query(self, _question: str) -> list[float]:
+    def complete_question(self, question: str, history: list[dict]) -> str:
+        self.history = history
+        return f"completa: {question}"
+
+    def embed_query(self, question: str) -> list[float]:
         self._maybe_fail()
+        self.embedded = question
         return [1.0, 0.0]
 
-    def answer(self, _question: str, fragments: list[dict]) -> Answer:
+    def answer(self, question: str, fragments: list[dict]) -> Answer:
+        self.answered = question
         self.seen = fragments
         return Answer(answer="Respuesta", sources=self.sources)
 

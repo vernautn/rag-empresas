@@ -4,10 +4,14 @@ import { type DocumentsState, STATUS } from "@/lib/use-documents";
 import { ConfirmButton } from "./confirm-button";
 import { UploadButton } from "./upload-button";
 
-type Props = { store: DocumentsState; onFiles: (files: File[]) => void };
+type Props = {
+  store: DocumentsState;
+  onFiles: (files: File[]) => void;
+  onRemove: (id: string) => Promise<void>;
+};
 
-export function Documents({ store, onFiles }: Props) {
-  const { documents, loadError, uploading, rejected, refresh, remove } = store;
+export function Documents({ store, onFiles, onRemove }: Props) {
+  const { documents, loadError, uploading, rejected, refresh } = store;
   return (
     <div className="flex-1 overflow-y-auto px-4">
       <div className="mx-auto max-w-2xl py-10">
@@ -61,7 +65,7 @@ export function Documents({ store, onFiles }: Props) {
                 </p>
               </div>
               {can_delete && (
-                <ConfirmButton action="Borrar" subject={filename} onConfirm={() => remove(id)} />
+                <ConfirmButton action="Borrar" subject={filename} onConfirm={() => onRemove(id)} />
               )}
             </li>
           ))}

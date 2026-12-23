@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import type { Source } from "@/lib/api";
+import { type Conversation, isAnswering } from "@/lib/use-conversations";
 import type { DocumentsState } from "@/lib/use-documents";
 import { Composer } from "./composer";
-import type { Conversation } from "./workspace";
 
 type Props = {
   conversation?: Conversation;
@@ -13,20 +13,39 @@ type Props = {
   selected?: Source;
   onFiles: (files: File[]) => void;
   onAsk: (question: string) => void;
+  onRetryLoad: () => void;
   onSelectSource: (source: Source) => void;
 };
 
-export function Chat({ conversation, selected, onAsk, onSelectSource, ...rest }: Props) {
+export function Chat(props: Props) {
+  const { conversation, selected, onAsk, onRetryLoad, onSelectSource, ...rest } = props;
   const exchanges = conversation?.exchanges ?? [];
-  const busy = exchanges.some(({ answer, error }) => !answer && !error);
+  const busy = conversation ? isAnswering(conversation) : false;
   const latest = useRef<HTMLElement>(null);
 
   // Muestra la última pregunta arriba, para leer la respuesta desde el principio.
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "start" });
-  }, [conversation?.id, exchanges.length]);
+  }, [exchanges.length]);
 
   const composer = <Composer {...rest} busy={busy} onAsk={onAsk} />;
+
+  if (conversation && !conversation.exchanges) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 pt-10">
+        {conversation.loadError ? (
+          <p role="alert" className="text-fault">
+            {conversation.loadError}{" "}
+            <button type="button" onClick={onRetryLoad} className="link">
+              Reintentar
+            </button>
+          </p>
+        ) : (
+          <p className="text-faded">Abriendo el chat…</p>
+        )}
+      </div>
+    );
+  }
 
   if (exchanges.length === 0) {
     return (
@@ -50,9 +69,9 @@ export function Chat({ conversation, selected, onAsk, onSelectSource, ...rest }:
     <>
       <div className="flex-1 overflow-y-auto px-4">
         <div aria-live="polite" className="mx-auto max-w-2xl pt-4 pb-10">
-          {exchanges.map(({ id, question, answer, error }, index) => (
+          {exchanges.map(({ key, question, answer, error }, index) => (
             <article
-              key={id}
+              key={key}
               ref={index === exchanges.length - 1 ? latest : undefined}
               className="scroll-mt-4 pb-8"
             >
