@@ -32,7 +32,7 @@ export function Chat({ conversation, selected, onAsk, onSelectSource, ...rest }:
     return (
       <div className="flex-1 overflow-y-auto px-4">
         <div className="mx-auto max-w-2xl pt-[24vh] pb-10">
-          <h1 className="mb-8 text-center font-serif text-4xl text-balance">
+          <h1 className="mb-8 text-center text-3xl font-semibold text-balance">
             ¿Qué necesitás saber?
           </h1>
           {composer}
@@ -62,7 +62,7 @@ export function Chat({ conversation, selected, onAsk, onSelectSource, ...rest }:
               <div className="mt-6 px-1">
                 {answer && (
                   <>
-                    <p className="font-serif text-[1.0625rem] leading-7 break-words whitespace-pre-line">
+                    <p className="leading-7 break-words whitespace-pre-line">
                       {answer.answer}
                     </p>
                     {answer.sources.length > 0 && (

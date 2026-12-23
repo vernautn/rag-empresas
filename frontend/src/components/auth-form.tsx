@@ -58,7 +58,7 @@ export function AuthForm() {
 
   return (
     <main className="mx-auto max-w-lg px-6 pt-[14vh] pb-12">
-      <h1 className="text-center font-serif text-4xl text-balance sm:text-5xl">
+      <h1 className="text-center text-3xl font-semibold text-balance sm:text-4xl">
         Preguntale a los documentos de tu empresa
       </h1>
       <section className="mx-auto mt-10 max-w-sm rounded-2xl border border-edge bg-sheet p-6">

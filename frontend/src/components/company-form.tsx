@@ -28,7 +28,7 @@ export function CompanyForm({ onCreated }: { onCreated: () => void }) {
 
   return (
     <main className="mx-auto max-w-md px-6 pt-[22vh]">
-      <h1 className="font-serif text-4xl text-balance">¿De qué empresa son los documentos?</h1>
+      <h1 className="text-3xl font-semibold text-balance">¿De qué empresa son los documentos?</h1>
       <form onSubmit={submit} className="mt-8">
         <label className="block font-medium" htmlFor="name">
           Nombre de la empresa

@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-archivo), system-ui, sans-serif;
-  --font-serif: var(--font-source-serif), Georgia, serif;
+  --font-sans: system-ui, sans-serif; /* la letra predeterminada de cada sistema */
 
   --color-page: #faf9f6; /* fondo de la conversación */
   --color-side: #f2f0ea; /* barra lateral */

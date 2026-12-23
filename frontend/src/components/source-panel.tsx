@@ -43,7 +43,7 @@ export function SourcePanel({ source, onClose }: { source: Source; onClose: () =
       <div className="flex-1 overflow-y-auto px-6 py-6">
         {/* Un párrafo por bloque: si no, el resaltador también pinta las líneas vacías. */}
         {source.content.split(/\n{2,}/).map((paragraph, index) => (
-          <p key={index} className="mb-4 font-serif leading-8 break-words whitespace-pre-line">
+          <p key={index} className="mb-4 leading-8 break-words whitespace-pre-line">
             <mark className="marked">{paragraph}</mark>
           </p>
         ))}

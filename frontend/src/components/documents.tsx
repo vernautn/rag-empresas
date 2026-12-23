@@ -12,7 +12,7 @@ export function Documents({ store, onFiles }: Props) {
     <div className="flex-1 overflow-y-auto px-4">
       <div className="mx-auto max-w-2xl py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="font-serif text-3xl">Documentos</h1>
+          <h1 className="text-2xl font-semibold">Documentos</h1>
           <UploadButton
             label="Subir documentos"
             disabled={Boolean(uploading)}

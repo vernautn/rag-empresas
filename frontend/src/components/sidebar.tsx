@@ -27,7 +27,7 @@ export function Sidebar(props: Props) {
   return (
     <aside className="fixed inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-edge bg-side text-[0.9375rem] shadow-xl lg:static lg:shrink-0 lg:shadow-none">
       <div className="flex items-center justify-between py-3 pr-2 pl-4">
-        <span className="font-serif text-xl font-semibold">RAG Empresas</span>
+        <span className="text-lg font-semibold">RAG Empresas</span>
         <button
           type="button"
           aria-label="Ocultar barra lateral"
