@@ -8,10 +8,12 @@ import {
   listInvitations,
   type ReceivedInvitation,
 } from "@/lib/api";
-import { supabase } from "@/lib/supabase";
+import { authMessage } from "@/lib/auth-errors";
+import { cameToResetPassword, linkErrorCode, supabase } from "@/lib/supabase";
 import { AuthForm } from "./auth-form";
 import { CompanyForm } from "./company-form";
 import { Invitation } from "./invitation";
+import { NewPasswordForm } from "./new-password-form";
 import { Workspace } from "./workspace";
 
 export type User = { id: string; email: string };
@@ -19,9 +21,12 @@ export type User = { id: string; email: string };
 export function App() {
   // undefined: todavía no se sabe si hay sesión.
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [resetting, setResetting] = useState(cameToResetPassword);
+  const [linkError, setLinkError] = useState(linkErrorCode && authMessage(linkErrorCode));
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) setLinkError(undefined);
       setUser((current) => {
         if (!session) return null;
         // Renovar el token no cambia de usuario: así no se vuelve a cargar todo.
@@ -34,7 +39,8 @@ export function App() {
   }, []);
 
   if (user === undefined) return <Notice>Cargando…</Notice>;
-  if (user === null) return <AuthForm />;
+  if (user === null) return <AuthForm linkError={linkError} />;
+  if (resetting) return <NewPasswordForm email={user.email} onDone={() => setResetting(false)} />;
   return <SignedIn key={user.id} user={user} />;
 }
 

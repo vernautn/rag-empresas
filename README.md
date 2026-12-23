@@ -2,7 +2,7 @@
 
 Plataforma para que las empresas suban sus documentos (TXT, PDF, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: funciona en local, con login, alta de empresa, invitaciones, subida y borrado de documentos y chats guardados que recuerdan lo anterior y muestran sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Faltan recuperar la contraseña y publicarlo en internet.
+> Estado: funciona en local, con login, recuperación de contraseña, alta de empresa, invitaciones, subida y borrado de documentos y chats guardados que recuerdan lo anterior y muestran sus fuentes. Recibe TXT, PDF, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Falta publicarlo en internet, que incluye configurar un servicio propio de correo: el de prueba de Supabase manda muy pocos mensajes por hora.
 
 ## Stack
 
