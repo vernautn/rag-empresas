@@ -8,6 +8,7 @@ import {
   type ReceivedInvitation,
 } from "@/lib/api";
 import { SignOutButton } from "./app";
+import { CardScreen } from "./card-screen";
 
 type Props = {
   invitation: ReceivedInvitation;
@@ -36,8 +37,8 @@ export function Invitation({ invitation, onAnswered }: Props) {
   }
 
   return (
-    <main className="mx-auto max-w-md px-6 pt-[24vh]">
-      <h1 className="text-3xl font-semibold text-balance break-words">
+    <CardScreen>
+      <h1 className="text-3xl font-bold break-words">
         Te invitaron a {invitation.company_name}
       </h1>
       <p className="mt-4 text-faded">
@@ -58,6 +59,6 @@ export function Invitation({ invitation, onAnswered }: Props) {
         </button>
         <SignOutButton />
       </div>
-    </main>
+    </CardScreen>
   );
 }

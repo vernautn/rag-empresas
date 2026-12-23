@@ -1,45 +1,28 @@
-"use client";
-
-import { useState } from "react";
-import { downloadFile, errorMessage, type GeneratedFile } from "@/lib/api";
+import type { GeneratedFile } from "@/lib/api";
 import { Icon } from "./icons";
 
-export function FileCard({ file }: { file: GeneratedFile }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+type Props = { file: GeneratedFile; open: boolean; onOpen: () => void };
 
-  async function download() {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await downloadFile(file);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    }
-    setBusy(false);
-  }
-
+export function FileCard({ file, open, onOpen }: Props) {
   return (
-    <>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={download}
-        className="flex w-full max-w-md items-center gap-3 rounded-xl border border-edge bg-sheet px-4 py-3 text-left transition-colors hover:border-faded disabled:opacity-60"
-      >
-        <Icon name="file" />
-        <span className="min-w-0 flex-1 truncate font-medium" title={file.name}>
-          {file.name}
-        </span>
-        <span className="shrink-0 text-sm font-medium text-pen">
-          {busy ? "Descargando…" : "Descargar"}
-        </span>
-      </button>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-fault">
-          {error}
-        </p>
-      )}
-    </>
+    <button
+      type="button"
+      aria-pressed={open}
+      onClick={onOpen}
+      className="group flex w-full max-w-md items-center gap-3 rounded-2xl bg-page p-3 pr-4 text-left transition-colors hover:bg-soft aria-pressed:bg-soft"
+    >
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-sheet text-pen">
+        <Icon name={file.name.endsWith(".xlsx") ? "table" : "file"} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold break-words">{withoutExtension(file.name)}</span>
+        <span className="block text-sm text-faded">{fileType(file.name)}</span>
+      </span>
+      <span className="shrink-0 font-semibold text-pen">{open ? "Abierto" : "Ver"}</span>
+    </button>
   );
 }
+
+export const withoutExtension = (name: string) => name.replace(/\.\w+$/, "");
+
+export const fileType = (name: string) => (name.endsWith(".xlsx") ? "Excel" : "Word");

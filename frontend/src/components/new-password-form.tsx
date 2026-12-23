@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { authMessage } from "@/lib/auth-errors";
 import { supabase } from "@/lib/supabase";
+import { CardScreen } from "./card-screen";
 
 /** Se muestra al volver desde el enlace de recuperación, que ya deja la sesión iniciada. */
 export function NewPasswordForm({ email, onDone }: { email: string; onDone: () => void }) {
@@ -26,13 +27,13 @@ export function NewPasswordForm({ email, onDone }: { email: string; onDone: () =
   }
 
   return (
-    <main className="mx-auto max-w-sm animate-rise px-6 pt-[22vh]">
-      <h1 className="text-2xl font-semibold">Elegí una contraseña nueva</h1>
+    <CardScreen>
+      <h1 className="text-3xl font-bold">Elegí una contraseña nueva</h1>
       <p className="mt-3 break-words text-faded">Para la cuenta {email}</p>
       <form onSubmit={submit} className="mt-7">
         {/* Para que el navegador guarde la contraseña en la cuenta correcta. */}
         <input type="email" autoComplete="username" value={email} readOnly hidden />
-        <label className="block font-medium" htmlFor="password">
+        <label className="block font-semibold" htmlFor="password">
           Contraseña nueva
         </label>
         <input
@@ -58,6 +59,6 @@ export function NewPasswordForm({ email, onDone }: { email: string; onDone: () =
           {busy ? "Un momento…" : "Guardar contraseña"}
         </button>
       </form>
-    </main>
+    </CardScreen>
   );
 }

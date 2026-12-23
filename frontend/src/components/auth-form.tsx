@@ -3,9 +3,14 @@
 import { type FormEvent, useState } from "react";
 import { authMessage } from "@/lib/auth-errors";
 import { supabase } from "@/lib/supabase";
+import { Logo } from "./logo";
 
 type Mode = "login" | "signup" | "forgot";
 
+const TABS = [
+  { mode: "login", label: "Ingresar" },
+  { mode: "signup", label: "Crear cuenta" },
+] as const;
 const TITLE = { login: "Ingresá", signup: "Creá tu cuenta", forgot: "Recuperá tu contraseña" };
 const SUBMIT = { login: "Ingresar", signup: "Crear cuenta", forgot: "Mandar enlace" };
 
@@ -51,14 +56,35 @@ export function AuthForm({ linkError }: { linkError?: string }) {
   }
 
   return (
-    <main className="mx-auto max-w-lg px-6 pt-[14vh] pb-12">
-      <h1 className="text-center text-3xl font-semibold text-balance sm:text-4xl">
-        Preguntale a los documentos de tu empresa
-      </h1>
-      <section className="mx-auto mt-10 max-w-sm rounded-2xl border border-edge bg-sheet p-6">
+    <main className="grid min-h-dvh content-start gap-8 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:content-stretch lg:p-5">
+      <section className="flex flex-col lg:sky lg:relative lg:isolate lg:overflow-hidden lg:rounded-[28px] lg:p-10 xl:p-14">
+        <Logo onColor />
+        <h1 className="mt-8 max-w-xl text-3xl font-bold sm:text-4xl lg:mt-14 lg:text-5xl lg:leading-[1.08] xl:text-6xl">
+          Preguntale a los documentos de tu empresa
+        </h1>
+        <Example />
+      </section>
+      <section className="card mx-auto w-full max-w-md self-start p-6 sm:p-8 lg:self-center">
+        <div
+          role="group"
+          aria-label="Ingresar o crear una cuenta"
+          className="mb-7 grid grid-cols-2 gap-1 rounded-full bg-page p-1"
+        >
+          {TABS.map((tab) => (
+            <button
+              key={tab.mode}
+              type="button"
+              aria-pressed={mode === tab.mode}
+              onClick={() => switchTo(tab.mode)}
+              className="min-h-10 rounded-full font-semibold text-faded transition-colors hover:text-ink aria-pressed:bg-sheet aria-pressed:text-ink aria-pressed:shadow-sm"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
         {sentTo ? (
           <div role="status" className="animate-rise">
-            <h2 className="text-xl font-semibold">
+            <h2 className="text-2xl font-bold">
               {mode === "forgot" ? "Revisá tu correo" : "Confirmá tu correo"}
             </h2>
             <p className="mt-4">
@@ -81,13 +107,13 @@ export function AuthForm({ linkError }: { linkError?: string }) {
           </div>
         ) : (
           <form onSubmit={submit}>
-            <h2 className="text-xl font-semibold">{TITLE[mode]}</h2>
+            <h2 className="text-2xl font-bold">{TITLE[mode]}</h2>
             {mode === "forgot" && (
               <p className="mt-2 text-faded">
                 Te mandamos un enlace por correo para elegir una nueva.
               </p>
             )}
-            <label className="mt-6 block font-medium" htmlFor="email">
+            <label className="mt-6 block font-semibold" htmlFor="email">
               Correo
             </label>
             <input
@@ -100,7 +126,7 @@ export function AuthForm({ linkError }: { linkError?: string }) {
             />
             {mode !== "forgot" && (
               <>
-                <label className="mt-4 block font-medium" htmlFor="password">
+                <label className="mt-4 block font-semibold" htmlFor="password">
                   Contraseña
                 </label>
                 <input
@@ -130,23 +156,41 @@ export function AuthForm({ linkError }: { linkError?: string }) {
             </button>
           </form>
         )}
-        <div className="mt-5 flex flex-wrap justify-between gap-x-5 gap-y-2">
-          {mode === "login" ? (
-            <>
-              <button type="button" onClick={() => switchTo("signup")} className="link">
-                Crear una cuenta
-              </button>
-              <button type="button" onClick={() => switchTo("forgot")} className="link">
-                Olvidé mi contraseña
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => switchTo("login")} className="link">
-              {mode === "signup" ? "Ya tengo cuenta" : "Volver a ingresar"}
-            </button>
-          )}
-        </div>
+        {mode === "login" && (
+          <button type="button" onClick={() => switchTo("forgot")} className="link mt-5">
+            Olvidé mi contraseña
+          </button>
+        )}
+        {mode === "forgot" && (
+          <button type="button" onClick={() => switchTo("login")} className="link mt-5">
+            Volver a ingresar
+          </button>
+        )}
       </section>
     </main>
+  );
+}
+
+/** Muestra cómo se usa, con datos inventados. En pantallas chicas no entra. */
+function Example() {
+  return (
+    <div
+      role="img"
+      aria-label="Ejemplo: alguien pregunta cuándo vence el alquiler del depósito. La respuesta da la fecha y muestra el contrato y la página de donde salió."
+      className="mt-auto hidden pt-12 lg:block"
+    >
+      <span className="absolute right-[6%] -bottom-24 -z-10 size-[clamp(18rem,34vw,30rem)] animate-light rounded-full bg-white/45" />
+      <div aria-hidden="true" className="ml-auto flex max-w-md flex-col gap-3 text-[1.0625rem]">
+        <p className="max-w-[85%] self-end rounded-card rounded-br-tail bg-ink px-5 py-3 text-white">
+          ¿Cuándo vence el alquiler del depósito?
+        </p>
+        <div className="card rounded-bl-tail px-5 py-4 shadow-float">
+          <p>El 28 de febrero de 2028. El contrato dura 24 meses desde el 1 de marzo de 2026.</p>
+          <p className="mt-3 w-fit rounded-full bg-marker px-3.5 py-1.5 text-sm font-medium">
+            Contrato de alquiler.pdf <span className="text-faded">pág. 2</span>
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }

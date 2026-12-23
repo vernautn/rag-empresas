@@ -59,6 +59,25 @@ def test_excel_has_typed_cells_sources_and_a_formula_total() -> None:
     assert (sheet["A4"].value, sheet["C4"].value) == ("Total", "=SUM(C2:C3)")
 
 
+def test_excel_preview_shows_what_the_file_has() -> None:
+    content = excel(
+        [
+            Row(cells=["0001-07", "2026-03-05", "1200.50"], sources=[1]),
+            Row(cells=["0001-08", "marzo", "1000300"], sources=[2, 1]),
+            Row(cells=["0001-09"], sources=[]),
+        ]
+    )
+    [sheet] = GeneratedFile(content=content, labels=LABELS).preview().sheets
+    assert sheet.headers == ["Número", "Fecha", "Importe", "Fuente"]
+    assert sheet.numeric == [False, False, True, False]
+    assert sheet.rows == [
+        ["0001-07", "05/03/2026", "1.200,50", "Facturas.pdf, pág. 1"],
+        ["0001-08", "marzo", "1.000.300,00", "Facturas.pdf, pág. 2\nFacturas.pdf, pág. 1"],
+        ["0001-09", "", "", ""],
+    ]
+    assert sheet.total == ["Total", "", "1.001.500,50", ""]
+
+
 def test_excel_never_runs_formulas_from_documents() -> None:
     attack = '=HYPERLINK("http://malo.test","ver")'
     sheet = open_excel(excel([Row(cells=[attack, "=1+1", "#N/A"], sources=[1])]))
@@ -117,13 +136,21 @@ def test_word_has_blocks_and_numbered_sources() -> None:
         "[1] Facturas.pdf, pág. 2",
         "[2] Facturas.pdf, pág. 1",
     ]
+    preview = GeneratedFile(content=content, labels=LABELS).preview()
+    assert [b.references for b in preview.blocks] == [[], [1], [1, 2], [2]]
+    assert preview.sources == [LABELS[2], LABELS[1]]
     cells = [[c.text for c in row.cells] for row in document.tables[0].rows]
     assert cells == [["Mes", "Monto"], ["Enero", ""]]
 
 
 @pytest.mark.parametrize(
     ("title", "expected"),
-    [("Ventas 2026", "Ventas 2026.xlsx"), ('a/b:"c"\n', "a b c.xlsx"), ("..", "Archivo.xlsx")],
+    [
+        ("Ventas 2026", "Ventas 2026.xlsx"),
+        ("Ventas_de_marzo", "Ventas de marzo.xlsx"),
+        ('a/b:"c"\n', "a b c.xlsx"),
+        ("..", "Archivo.xlsx"),
+    ],
 )
 def test_filename_is_valid(title: str, expected: str) -> None:
     file = GeneratedFile(content=excel([], title=title), labels={})
@@ -168,7 +195,12 @@ def test_creates_saves_and_downloads_a_file(client: TestClient, ai: FakeAI) -> N
     assert "Facturas.xlsx" in response.headers["content-disposition"]
     assert load_workbook(BytesIO(response.content)).active["D2"].value == "a.txt\nb.txt"
 
+    preview_path = f"{body['file']['path']}/preview"
+    preview = client.get(preview_path, headers=AUTH_A).json()
+    assert (preview["format"], preview["sheets"][0]["rows"][0][2]) == ("xlsx", "10,00")
+
     assert client.get(body["file"]["path"], headers=AUTH_B).status_code == 404
+    assert client.get(preview_path, headers=AUTH_B).status_code == 404
     assert client.get(f"{url}/files/99", headers=AUTH_A).status_code == 404
 
 

@@ -33,6 +33,29 @@ export type ReceivedInvitation = { id: string; company_name: string };
 /** Archivo que armó la IA. `path` es la ruta de la API para descargarlo. */
 export type GeneratedFile = { name: string; path: string };
 
+export type SheetPreview = {
+  name: string;
+  headers: string[];
+  numeric: boolean[];
+  rows: string[][];
+  total: string[] | null;
+};
+
+export type WordPreview = {
+  format: "docx";
+  title: string;
+  blocks: {
+    type: "heading" | "paragraph" | "bullet" | "table";
+    text: string;
+    table: string[][];
+    /** Números de `sources`, contando desde 1. */
+    references: number[];
+  }[];
+  sources: string[];
+};
+
+export type FilePreview = { format: "xlsx"; sheets: SheetPreview[] } | WordPreview;
+
 export type Answer = { answer: string; sources: Source[]; file: GeneratedFile | null };
 
 export type SavedConversation = { id: string; title: string };
@@ -115,6 +138,9 @@ export const listConversations = (companyId: string) =>
 
 export const getExchanges = (companyId: string, id: string) =>
   request<SavedExchange[]>(`/companies/${companyId}/conversations/${id}`);
+
+export const getFilePreview = ({ path }: GeneratedFile) =>
+  request<FilePreview>(`${path}/preview`);
 
 export async function downloadFile({ name, path }: GeneratedFile) {
   const url = URL.createObjectURL(await (await send(path)).blob());

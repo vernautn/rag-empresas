@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { createCompany, errorMessage } from "@/lib/api";
 import { SignOutButton } from "./app";
+import { CardScreen } from "./card-screen";
 
 export function CompanyForm({ onCreated }: { onCreated: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -27,10 +28,10 @@ export function CompanyForm({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <main className="mx-auto max-w-md px-6 pt-[22vh]">
-      <h1 className="text-3xl font-semibold text-balance">¿De qué empresa son los documentos?</h1>
+    <CardScreen>
+      <h1 className="text-3xl font-bold">¿De qué empresa son los documentos?</h1>
       <form onSubmit={submit} className="mt-8">
-        <label className="block font-medium" htmlFor="name">
+        <label className="block font-semibold" htmlFor="name">
           Nombre de la empresa
         </label>
         <input
@@ -53,6 +54,6 @@ export function CompanyForm({ onCreated }: { onCreated: () => void }) {
           <SignOutButton />
         </div>
       </form>
-    </main>
+    </CardScreen>
   );
 }

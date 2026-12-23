@@ -5,6 +5,7 @@ import { isAnswering, type useConversations } from "@/lib/use-conversations";
 import { SignOutButton } from "./app";
 import { ConfirmButton } from "./confirm-button";
 import { Icon } from "./icons";
+import { Logo } from "./logo";
 import type { View } from "./workspace";
 
 type Props = {
@@ -23,14 +24,14 @@ type Props = {
 };
 
 const ITEM =
-  "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-hover aria-[current]:bg-hover";
+  "flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left font-semibold text-faded transition-colors hover:bg-page hover:text-ink aria-[current]:bg-soft aria-[current]:text-ink";
 
 export function Sidebar(props: Props) {
   const { company, companies, email, view, chats, activeKey } = props;
   return (
-    <aside className="flex h-full w-72 flex-col border-r border-edge bg-side text-[0.9375rem]">
-      <div className="flex items-center justify-between py-3 pr-2 pl-4">
-        <span className="text-lg font-semibold">RAG Empresas</span>
+    <aside className="flex h-full w-72 flex-col border-r border-edge bg-sheet text-[0.9375rem]">
+      <div className="flex items-center justify-between pt-4 pr-3 pb-5 pl-5">
+        <Logo />
         <button
           type="button"
           aria-label="Ocultar barra lateral"
@@ -42,8 +43,12 @@ export function Sidebar(props: Props) {
         </button>
       </div>
 
-      <nav aria-label="Secciones" className="px-2">
-        <button type="button" onClick={props.onNewChat} className={ITEM}>
+      <nav aria-label="Secciones" className="space-y-1 px-3">
+        <button
+          type="button"
+          onClick={props.onNewChat}
+          className="button mb-3 flex w-full items-center justify-center gap-2 pl-4"
+        >
           <Icon name="plus" />
           Nuevo chat
         </button>
@@ -67,9 +72,9 @@ export function Sidebar(props: Props) {
         </button>
       </nav>
 
-      <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {chats.listError && (
-          <p role="alert" className="px-2.5 text-sm text-fault">
+          <p role="alert" className="px-3 text-sm text-fault">
             {chats.listError}{" "}
             <button type="button" onClick={chats.refresh} className="link">
               Reintentar
@@ -78,21 +83,21 @@ export function Sidebar(props: Props) {
         )}
         {chats.conversations.length > 0 && (
           <>
-            <h2 className="px-2.5 pb-1 text-sm text-faded">Chats</h2>
+            <h2 className="px-3 pb-1.5 text-sm font-semibold tracking-normal">Chats</h2>
             <ul>
               {chats.conversations.map((chat) => {
                 const current = view === "chat" && chat.key === activeKey;
                 return (
                   <li
                     key={chat.key}
-                    className={`group flex animate-appear items-center rounded-lg pr-1 hover:bg-hover ${current ? "bg-hover" : ""}`}
+                    className={`group flex animate-appear items-center rounded-control pr-1 transition-colors ${current ? "bg-soft" : "text-faded hover:bg-page hover:text-ink"}`}
                   >
                     <button
                       type="button"
                       aria-current={current ? "page" : undefined}
                       title={chat.title}
                       onClick={() => props.onOpenChat(chat.key)}
-                      className="min-w-0 flex-1 truncate rounded-lg px-2.5 py-2 text-left"
+                      className="min-w-0 flex-1 truncate rounded-control px-3 py-2 text-left"
                     >
                       {chat.title}
                     </button>
@@ -117,13 +122,13 @@ export function Sidebar(props: Props) {
         )}
       </div>
 
-      <div className="border-t border-edge px-4 py-3">
+      <div className="border-t border-edge px-5 py-4">
         {companies.length > 1 ? (
           <select
             aria-label="Empresa"
             value={company.id}
             onChange={(event) => props.onSelectCompany(event.target.value)}
-            className="-ml-1 w-full truncate rounded bg-transparent font-semibold"
+            className="-ml-1 w-full truncate rounded bg-transparent font-bold"
           >
             {companies.map(({ id, name }) => (
               <option key={id} value={id}>
@@ -132,7 +137,7 @@ export function Sidebar(props: Props) {
             ))}
           </select>
         ) : (
-          <p className="truncate font-semibold">{company.name}</p>
+          <p className="truncate font-bold">{company.name}</p>
         )}
         <p className="truncate text-sm text-faded" title={email}>
           {email}

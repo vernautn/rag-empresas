@@ -3,20 +3,37 @@
 @theme inline {
   --font-sans: system-ui, sans-serif; /* la letra predeterminada de cada sistema */
 
-  --color-page: #faf9f6; /* fondo de la conversación */
-  --color-side: #f2f0ea; /* barra lateral */
-  --color-hover: #e7e4db; /* selección, pregunta del usuario */
-  --color-sheet: #ffffff; /* cuadro para escribir, hojas */
-  --color-edge: #dcd8cd; /* bordes */
-  --color-ink: #23221f; /* texto */
-  --color-faded: #66635b; /* texto secundario */
-  --color-pen: #1f45c4; /* acciones */
-  --color-marker: #ffe97a; /* solo para pasajes citados */
-  --color-fault: #a8231c; /* errores */
+  --color-page: #f1f7f3; /* fondo */
+  --color-sheet: #ffffff; /* barra lateral, tarjetas, respuestas */
+  --color-soft: #dcefe4; /* selección, pregunta del usuario */
+  --color-edge: #d6e6dc; /* bordes */
+  --color-ink: #0f2a1f; /* texto */
+  --color-faded: #44584d; /* texto secundario */
+  --color-pen: #0e7a50; /* acciones */
+  --color-pen-dark: color-mix(in oklab, var(--color-pen) 82%, black);
+  --color-marker: #b4e4c8; /* solo para pasajes citados */
+  --color-fault: #b42318; /* errores */
+  --color-fault-soft: #fdf0ee;
+  --color-wait: #8a5a00; /* en espera */
+  --color-wait-soft: #fdf5e3;
+
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --radius-tail: 5px; /* la punta de los mensajes, del lado de quien habla */
+  --shadow-float: 0 14px 34px -14px rgb(15 42 31 / 0.35);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --animate-appear: appear 400ms var(--ease-out) backwards;
   --animate-rise: rise 400ms var(--ease-out) backwards;
+  --animate-light: light 1400ms var(--ease-out) 200ms backwards;
+}
+
+/* El fondo del ingreso y de la pantalla de inicio del chat. */
+@utility sky {
+  background:
+    radial-gradient(60% 70% at 12% 8%, #6cc398 0%, rgb(108 195 152 / 0) 70%),
+    radial-gradient(70% 60% at 92% 18%, #8fd1b0 0%, rgb(143 209 176 / 0) 72%),
+    linear-gradient(180deg, #9fd6b9 0%, #c9e8d7 50%, #e7f4ec 100%);
 }
 
 @keyframes appear {
@@ -29,6 +46,14 @@
   from {
     opacity: 0;
     transform: translateY(10px);
+  }
+}
+
+/* La luz que se enciende detrás de la primera pregunta y del ingreso. */
+@keyframes light {
+  from {
+    opacity: 0;
+    scale: 0.82;
   }
 }
 
@@ -103,9 +128,19 @@ select {
 }
 
 @layer base {
+  h1,
+  h2 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-pen);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-marker);
   }
 }
 
@@ -113,9 +148,18 @@ select {
   .field {
     width: 100%;
     border: 1px solid var(--color-edge);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--color-sheet);
     padding: 0.625rem 0.875rem;
+  }
+
+  .field:hover {
+    border-color: color-mix(in oklab, var(--color-faded) 45%, white);
+  }
+
+  .card {
+    border-radius: var(--radius-card);
+    background: var(--color-sheet);
   }
 
   .button,
@@ -132,15 +176,16 @@ select {
   }
 
   .button {
-    border-radius: 10px;
+    min-height: 2.75rem;
+    border-radius: 999px;
     background: var(--color-pen);
-    padding: 0.625rem 1.125rem;
+    padding: 0.5rem 1.25rem;
     color: white;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .button:hover:not(:disabled) {
-    background: #18379f;
+    background: var(--color-pen-dark);
   }
 
   .button:disabled {
@@ -149,6 +194,7 @@ select {
 
   .link {
     color: var(--color-pen);
+    font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 4px;
   }
@@ -159,17 +205,17 @@ select {
     place-items: center;
     width: 2.25rem;
     height: 2.25rem;
-    border-radius: 8px;
+    border-radius: 10px;
     color: var(--color-faded);
   }
 
   .icon-button:hover {
-    background: var(--color-hover);
+    background: var(--color-soft);
     color: var(--color-ink);
   }
 
   .shimmer {
-    background: linear-gradient(90deg, var(--color-faded) 40%, #c9c5b8 50%, var(--color-faded) 60%)
+    background: linear-gradient(90deg, var(--color-faded) 40%, #a9d9bf 50%, var(--color-faded) 60%)
       0 0 / 200% 100%;
     background-clip: text;
     -webkit-background-clip: text;

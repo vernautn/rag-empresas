@@ -1,25 +1,26 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Source } from "@/lib/api";
+import type { GeneratedFile, Source } from "@/lib/api";
 import { type Conversation, isAnswering } from "@/lib/use-conversations";
 import type { DocumentsState } from "@/lib/use-documents";
 import { Composer } from "./composer";
 import { Exchange } from "./exchange";
+import type { Shown } from "./workspace";
 
 type Props = {
   conversation?: Conversation;
   store: DocumentsState;
   attachedIds: string[];
-  selected?: Source;
+  shown?: Shown;
   onFiles: (files: File[]) => void;
   onAsk: (question: string) => void;
   onRetryLoad: () => void;
-  onSelectSource: (source: Source) => void;
+  onShow: (item: Source | GeneratedFile) => void;
 };
 
 export function Chat(props: Props) {
-  const { conversation, selected, onAsk, onRetryLoad, onSelectSource, ...rest } = props;
+  const { conversation, shown: item, onAsk, onRetryLoad, onShow, ...rest } = props;
   const exchanges = conversation?.exchanges ?? [];
   const busy = conversation ? isAnswering(conversation) : false;
   const latest = useRef<HTMLElement>(null);
@@ -55,12 +56,12 @@ export function Chat(props: Props) {
   if (exchanges.length === 0) {
     return (
       <div className="flex-1 overflow-y-auto px-4">
-        <div className="mx-auto max-w-2xl pt-[24vh] pb-10">
-          <h1 className="mb-8 animate-rise text-center text-3xl font-semibold text-balance">
+        <div className="mx-auto max-w-2xl pt-[22vh] pb-10">
+          <h1 className="mb-8 animate-rise text-center text-4xl font-bold sm:text-5xl">
             ¿Qué necesitás saber?
           </h1>
           {composer}
-          <p className="mt-4 animate-appear text-center text-sm text-balance text-faded">
+          <p className="mt-5 animate-appear text-center text-balance text-ink/80">
             {rest.store.documents?.length === 0
               ? "Todavía no hay documentos. Subí el primero con el botón + o arrastralo hasta acá."
               : "Las respuestas salen de los documentos de la empresa. También podés pedir un Word o un Excel."}
@@ -83,9 +84,9 @@ export function Chat(props: Props) {
                 ref={isLatest ? latest : undefined}
                 isLatest={isLatest}
                 busy={busy}
-                selected={selected}
+                shown={item}
                 onAsk={onAsk}
-                onSelectSource={onSelectSource}
+                onShow={onShow}
               />
             );
           })}

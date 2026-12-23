@@ -6,7 +6,10 @@ const PATHS = {
   file: "M7 3.5h7l4 4v13H7zM14 3.5v4h4",
   people:
     "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19c.4-3 2.6-4.5 5.500-4.500S14.100 16 14.500 19M15.500 5.300a3 3 0 0 1 0 5.400M17 14.800c2 .5 3.200 2 3.500 4.200",
+  table: "M4 5h16v14H4zM4 10h16M4 14.500h16M10 10v9",
+  download: "M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14",
   close: "M6 6l12 12M18 6L6 18",
+  exit: "M10 5H5v14h5M14.500 8l4 4-4 4M18.500 12H9.500",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

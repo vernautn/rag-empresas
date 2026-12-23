@@ -34,7 +34,7 @@ export function ConfirmButton({ action, subject, onConfirm }: Props) {
           type="button"
           aria-label={`${action} ${subject}`}
           onClick={() => setStep("asking")}
-          className="rounded-lg px-2.5 py-1.5 text-faded hover:bg-hover hover:text-ink"
+          className="rounded-full px-3 py-1.5 font-medium text-faded transition-colors hover:bg-soft hover:text-ink"
         >
           {action}
         </button>
@@ -45,7 +45,7 @@ export function ConfirmButton({ action, subject, onConfirm }: Props) {
             autoFocus
             disabled={step === "busy"}
             onClick={confirm}
-            className="rounded-lg bg-fault px-2.5 py-1.5 font-medium text-white disabled:opacity-50"
+            className="rounded-full bg-fault px-3 py-1.5 font-bold text-white disabled:opacity-50"
           >
             Sí, {action.toLowerCase()}
           </button>
@@ -53,7 +53,7 @@ export function ConfirmButton({ action, subject, onConfirm }: Props) {
             type="button"
             disabled={step === "busy"}
             onClick={() => setStep("idle")}
-            className="rounded-lg px-2.5 py-1.5 hover:bg-hover"
+            className="rounded-full px-3 py-1.5 font-medium hover:bg-soft"
           >
             No
           </button>

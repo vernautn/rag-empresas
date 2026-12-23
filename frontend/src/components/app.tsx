@@ -11,7 +11,9 @@ import {
 import { authMessage } from "@/lib/auth-errors";
 import { cameToResetPassword, linkErrorCode, supabase } from "@/lib/supabase";
 import { AuthForm } from "./auth-form";
+import { CardScreen } from "./card-screen";
 import { CompanyForm } from "./company-form";
+import { Icon } from "./icons";
 import { Invitation } from "./invitation";
 import { NewPasswordForm } from "./new-password-form";
 import { Workspace } from "./workspace";
@@ -65,7 +67,7 @@ function SignedIn({ user }: { user: User }) {
 
   if (error) {
     return (
-      <Notice>
+      <CardScreen>
         <p role="alert">{error}</p>
         <div className="mt-5 flex items-center gap-5">
           <button type="button" className="button" onClick={load}>
@@ -73,7 +75,7 @@ function SignedIn({ user }: { user: User }) {
           </button>
           <SignOutButton />
         </div>
-      </Notice>
+      </CardScreen>
     );
   }
   if (!account) return <Notice>Cargando tus empresas…</Notice>;
@@ -110,14 +112,15 @@ export function SignOutButton() {
   return (
     <button
       type="button"
-      className="link"
+      className="flex min-h-9 items-center gap-2 font-semibold text-faded transition-colors hover:text-ink"
       onClick={() => supabase.auth.signOut({ scope: "local" })}
     >
+      <Icon name="exit" />
       Cerrar sesión
     </button>
   );
 }
 
 function Notice({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto max-w-md px-6 pt-[30vh]">{children}</main>;
+  return <main className="px-6 pt-[40vh] text-center text-faded">{children}</main>;
 }

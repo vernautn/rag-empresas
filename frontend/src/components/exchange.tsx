@@ -1,9 +1,10 @@
 "use client";
 
 import { type Ref, useEffect, useState } from "react";
-import type { Source } from "@/lib/api";
+import type { GeneratedFile, Source } from "@/lib/api";
 import type { Exchange as ExchangeData } from "@/lib/use-conversations";
 import { FileCard } from "./file-card";
+import type { Shown } from "./workspace";
 
 /** Las palabras aparecen de a una, pero una respuesta larga no tarda más que esto. */
 const WORD_MS = 35;
@@ -16,13 +17,13 @@ type Props = {
   ref?: Ref<HTMLElement>;
   isLatest: boolean;
   busy: boolean;
-  selected?: Source;
+  shown?: Shown;
   onAsk: (question: string) => void;
-  onSelectSource: (source: Source) => void;
+  onShow: (item: Source | GeneratedFile) => void;
 };
 
 export function Exchange(props: Props) {
-  const { exchange, ref, isLatest, busy, selected, onAsk, onSelectSource } = props;
+  const { exchange, ref, isLatest, busy, shown, onAsk, onShow } = props;
   const { question, answer, error } = exchange;
   // Solo se anima lo que pasa a la vista, no un chat guardado que se vuelve a abrir.
   const [live] = useState(!answer && !error);
@@ -42,11 +43,11 @@ export function Exchange(props: Props) {
       className={`scroll-mt-4 pb-8 ${live && isLatest ? "min-h-[calc(100cqh-3.5rem)]" : ""}`}
     >
       <h2
-        className={`ml-auto w-fit max-w-[85%] rounded-2xl bg-hover px-4 py-2.5 break-words whitespace-pre-line ${live ? "animate-rise" : ""}`}
+        className={`ml-auto w-fit max-w-[85%] rounded-card rounded-br-tail bg-soft px-4 py-2.5 tracking-normal text-wrap break-words whitespace-pre-line ${live ? "animate-rise" : ""}`}
       >
         {question}
       </h2>
-      <div className="mt-6 px-1">
+      <div className="card mt-3 w-fit max-w-full rounded-bl-tail px-5 py-4">
         {answer && (
           <>
             <p className="leading-7 break-words whitespace-pre-line">
@@ -65,7 +66,11 @@ export function Exchange(props: Props) {
             </p>
             {answer.file && (
               <div {...afterText}>
-                <FileCard file={answer.file} />
+                <FileCard
+                  file={answer.file}
+                  open={answer.file === shown}
+                  onOpen={() => answer.file && onShow(answer.file)}
+                />
               </div>
             )}
             {answer.sources.length > 0 && (
@@ -78,9 +83,9 @@ export function Exchange(props: Props) {
                   <li key={position} className="max-w-full">
                     <button
                       type="button"
-                      aria-pressed={source === selected}
-                      onClick={() => onSelectSource(source)}
-                      className="flex max-w-full gap-2 rounded-lg border border-edge bg-sheet px-3 py-1.5 text-left transition-colors hover:bg-marker aria-pressed:bg-marker"
+                      aria-pressed={source === shown}
+                      onClick={() => onShow(source)}
+                      className="flex max-w-full gap-2 rounded-full bg-page px-3.5 py-1.5 text-left font-medium transition-colors hover:bg-marker aria-pressed:bg-marker"
                     >
                       <span className="truncate">{source.filename}</span>
                       {source.page_number !== null && (

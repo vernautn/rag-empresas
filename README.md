@@ -38,6 +38,7 @@ API en http://localhost:8000 y documentación en http://localhost:8000/docs.
 | `GET /companies/{company_id}/conversations` | Lista los chats del usuario; nadie más los ve en la app |
 | `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}` | Descarga el Word o Excel que se armó en esa respuesta |
+| `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}/preview` | Devuelve el contenido de ese archivo, para verlo sin descargarlo |
 | `DELETE /companies/{company_id}/conversations/{conversation_id}` | Borra un chat |
 | `GET /companies/{company_id}/people` | Lista los miembros y, a los administradores, las invitaciones pendientes |
 | `POST /companies/{company_id}/invitations` | Invita a un correo (administradores) |

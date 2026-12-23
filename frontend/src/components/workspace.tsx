@@ -2,18 +2,22 @@
 
 import { type DragEvent, useState } from "react";
 import { flushSync } from "react-dom";
-import type { Company, Source } from "@/lib/api";
+import type { Company, GeneratedFile, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
 import type { User } from "./app";
 import { Chat } from "./chat";
 import { Documents } from "./documents";
+import { FilePanel } from "./file-panel";
 import { Icon } from "./icons";
 import { People } from "./people";
 import { Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
 
 export type View = "chat" | "documents" | "people";
+
+/** Lo que está abierto en el panel del costado. */
+export type Shown = Source | GeneratedFile;
 
 type Props = {
   company: Company;
@@ -31,7 +35,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   const [sidebarOpen, setSidebarOpen] = useState(isWide);
   const [activeKey, setActiveKey] = useState<string>();
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
-  const [source, setSource] = useState<Source>();
+  const [shown, setShown] = useState<Shown>();
   const [dragging, setDragging] = useState(false);
 
   function clearAttachments() {
@@ -44,7 +48,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     setActiveKey(chatKey);
     if (chatKey) void chats.load(chatKey);
     clearAttachments();
-    setSource(undefined);
+    setShown(undefined);
     if (!isWide()) setSidebarOpen(false);
   }
 
@@ -79,6 +83,9 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     setDragging(false);
     void upload([...event.dataTransfer.files]);
   }
+
+  // Todavía no se preguntó nada: la pantalla de inicio del chat.
+  const starting = view === "chat" && !activeKey;
 
   return (
     <div className="flex h-dvh">
@@ -119,8 +126,14 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
         }}
         onDrop={drop}
-        className="relative flex min-w-0 flex-1 flex-col"
+        className={`relative isolate flex min-w-0 flex-1 flex-col overflow-hidden ${starting ? "sky" : ""}`}
       >
+        {starting && (
+          <span
+            aria-hidden="true"
+            className="absolute top-[12vh] left-1/2 -z-10 -ml-[clamp(9rem,18vw,14rem)] size-[clamp(18rem,36vw,28rem)] animate-light rounded-full bg-white/45"
+          />
+        )}
         {!sidebarOpen && (
           <div className="flex animate-appear gap-1 p-2">
             <button
@@ -149,11 +162,11 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             conversation={chats.conversations.find(({ key }) => key === activeKey)}
             store={store}
             attachedIds={attachedIds}
-            selected={source}
+            shown={shown}
             onFiles={upload}
             onAsk={ask}
             onRetryLoad={() => activeKey && chats.load(activeKey)}
-            onSelectSource={setSource}
+            onShow={setShown}
           />
         )}
         {view === "documents" && (
@@ -161,13 +174,18 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         )}
         {view === "people" && <People companyId={company.id} userId={user.id} />}
         {dragging && (
-          <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-2xl border-2 border-dashed border-pen bg-page/90 text-lg font-medium">
+          <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-card border-2 border-dashed border-pen bg-page/90 text-lg font-semibold">
             Soltá los archivos para subirlos
           </div>
         )}
       </main>
 
-      {source && <SourcePanel source={source} onClose={() => setSource(undefined)} />}
+      {shown &&
+        ("path" in shown ? (
+          <FilePanel file={shown} onClose={() => setShown(undefined)} />
+        ) : (
+          <SourcePanel source={shown} onClose={() => setShown(undefined)} />
+        ))}
     </div>
   );
 }

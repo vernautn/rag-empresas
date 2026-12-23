@@ -57,8 +57,8 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
   return (
     <div className="flex-1 overflow-y-auto px-4">
       <div className="mx-auto max-w-2xl animate-rise py-10">
-        <h1 className="text-2xl font-semibold">Personas</h1>
-        <p className="mt-3 text-sm text-faded">
+        <h1 className="text-4xl font-bold">Personas</h1>
+        <p className="mt-3 text-faded">
           Quienes están en la empresa pueden ver los documentos, subir otros y hacer preguntas.
         </p>
         {loadError && (
@@ -71,24 +71,24 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
         )}
 
         {isAdmin && (
-          <form onSubmit={invite} className="mt-8">
-            <label htmlFor="invite-email" className="block font-medium">
-              Correo de la persona
+          <form onSubmit={invite} className="card mt-8 p-5 sm:p-6">
+            <label htmlFor="invite-email" className="block font-semibold">
+              Correo de la persona que querés invitar
             </label>
-            <div className="mt-1.5 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               <input
                 id="invite-email"
                 name="email"
                 type="email"
                 required
                 autoComplete="off"
-                className="field min-w-0"
+                className="field min-w-0 flex-1 basis-48"
               />
               <button type="submit" disabled={busy} className="button">
                 Invitar
               </button>
             </div>
-            <div aria-live="polite" className="mt-2 text-sm">
+            <div aria-live="polite" className="text-sm [&>p]:mt-3">
               {inviteError && <p className="text-fault">{inviteError}</p>}
               {invited && (
                 <p>
@@ -100,11 +100,11 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
           </form>
         )}
 
-        <ul className="mt-6">
+        <ul className="card mt-5 divide-y divide-edge px-5 empty:hidden">
           {people?.members.map(({ user_id, email, role }) => (
-            <li key={user_id} className="flex items-center gap-4 border-b border-edge py-3">
+            <li key={user_id} className="flex items-center gap-4 py-4">
               <div className="min-w-0 flex-1">
-                <p className="truncate">{email}</p>
+                <p className="truncate font-semibold">{email}</p>
                 <p className="text-sm text-faded">
                   {role === "admin" ? "Administra la empresa" : "Miembro"}
                 </p>
@@ -122,9 +122,9 @@ export function People({ companyId, userId }: { companyId: string; userId: strin
             </li>
           ))}
           {people?.invitations.map(({ id, email }) => (
-            <li key={id} className="flex items-center gap-4 border-b border-edge py-3">
+            <li key={id} className="flex items-center gap-4 py-4">
               <div className="min-w-0 flex-1">
-                <p className="truncate">{email}</p>
+                <p className="truncate font-semibold">{email}</p>
                 <p className="text-sm text-faded">Todavía no aceptó la invitación</p>
               </div>
               <ConfirmButton

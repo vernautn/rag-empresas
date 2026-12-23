@@ -7,11 +7,13 @@ from pydantic import BaseModel
 from supabase import Client
 
 from app.auth import Membership, MembershipDep, SupabaseDep
-from app.files import GeneratedFile
+from app.files import ExcelPreview, GeneratedFile, WordPreview
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
 
 MAX_LISTED = 100
+
+ExchangeId = Annotated[int, Path(ge=1, lt=2**63)]
 
 
 class Source(BaseModel):
@@ -90,10 +92,34 @@ def get_exchanges(
 @router.get("/{conversation_id}/files/{exchange_id}", response_class=Response)
 def download_file(
     conversation_id: UUID,
-    exchange_id: Annotated[int, Path(ge=1, lt=2**63)],
+    exchange_id: ExchangeId,
     membership: MembershipDep,
     supabase: SupabaseDep,
 ) -> Response:
+    name, file = _find_file(supabase, membership, conversation_id, exchange_id)
+    return Response(
+        file.render(),
+        media_type=file.media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
+
+
+@router.get(
+    "/{conversation_id}/files/{exchange_id}/preview",
+    response_model=ExcelPreview | WordPreview,
+)
+def preview_file(
+    conversation_id: UUID,
+    exchange_id: ExchangeId,
+    membership: MembershipDep,
+    supabase: SupabaseDep,
+) -> ExcelPreview | WordPreview:
+    return _find_file(supabase, membership, conversation_id, exchange_id)[1].preview()
+
+
+def _find_file(
+    supabase: Client, membership: Membership, conversation_id: UUID, exchange_id: int
+) -> tuple[str, GeneratedFile]:
     require_conversation(supabase, membership, conversation_id)
     rows = (
         supabase.table("exchange_files")
@@ -105,13 +131,7 @@ def download_file(
     )
     if not rows:
         raise HTTPException(404, "Archivo no encontrado")
-    file = GeneratedFile.model_validate(rows[0]["content"])
-    disposition = f"attachment; filename*=UTF-8''{quote(rows[0]['name'])}"
-    return Response(
-        file.render(),
-        media_type=file.media_type,
-        headers={"Content-Disposition": disposition},
-    )
+    return rows[0]["name"], GeneratedFile.model_validate(rows[0]["content"])
 
 
 @router.delete("/{conversation_id}", status_code=204)
