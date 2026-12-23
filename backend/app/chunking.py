@@ -1,6 +1,31 @@
+import re
+
+from app.pages import Page
+
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 SEPARATORS = ("\n\n", "\n", ". ", " ")
+
+# Así empieza cada fragmento de una tabla: ver `Page.head`.
+_TABLE_HEAD = re.compile(r"(Hoja: .*\n)?(Columnas: .*\n)?")
+
+
+def split_page(page: Page) -> list[str]:
+    return _split_table(page) if page.head else split_text(page.text)
+
+
+def _split_table(page: Page) -> list[str]:
+    """Corta entre filas y repite el encabezado, para que cada fragmento se entienda solo."""
+    room = max(CHUNK_SIZE - len(page.head), CHUNK_SIZE // 2)
+    groups: list[str] = []
+    for row in page.text.split("\n"):
+        # Una fila más larga que un fragmento se parte, sin repetir texto.
+        for piece in split_text(row, room, overlap=0):
+            if groups and len(groups[-1]) + len(piece) < room:
+                groups[-1] += f"\n{piece}"
+            else:
+                groups.append(piece)
+    return [f"{page.head}\n{group}" for group in groups]
 
 
 def split_text(
@@ -33,7 +58,10 @@ def split_text(
 
 
 def without_overlap(previous: str, chunk: str, overlap: int = CHUNK_OVERLAP) -> str:
-    """Quita del comienzo de `chunk` lo que ya estaba al final de `previous`."""
+    """Quita del comienzo de `chunk` lo que ya estaba en `previous`."""
+    if head := _TABLE_HEAD.match(chunk).group():
+        # Las filas de una tabla no se repiten entre fragmentos; el encabezado, sí.
+        return chunk.removeprefix(head) if previous.startswith(head) else chunk
     for length in range(min(overlap, len(previous), len(chunk)), 0, -1):
         if previous.endswith(chunk[:length]):
             return chunk[length:].lstrip()

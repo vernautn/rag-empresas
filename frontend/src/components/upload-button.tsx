@@ -2,7 +2,7 @@
 
 import { type ReactNode, useRef } from "react";
 
-const ACCEPT = ".txt,.pdf,.png,.jpg,.jpeg,.webp";
+const ACCEPT = ".pdf,.docx,.xlsx,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp";
 
 type Props = {
   label: string;

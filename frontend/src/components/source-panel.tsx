@@ -1,4 +1,4 @@
-import type { Source } from "@/lib/api";
+import { pageLabel, type Source } from "@/lib/api";
 import { SidePanel } from "./side-panel";
 
 export function SourcePanel({ source, onClose }: { source: Source; onClose: () => void }) {
@@ -7,7 +7,7 @@ export function SourcePanel({ source, onClose }: { source: Source; onClose: () =
       subject={source}
       label="Fuente citada"
       title={source.filename}
-      subtitle={source.page_number === null ? undefined : `Página ${source.page_number}`}
+      subtitle={pageLabel(source)}
       onClose={onClose}
     >
       <div className="flex-1 overflow-y-auto px-6 py-6">

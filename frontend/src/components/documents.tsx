@@ -35,7 +35,7 @@ export function Documents({ store, onFiles, onRemove }: Props) {
           </UploadButton>
         </div>
         <p className="mt-3 text-faded">
-          PDF, TXT, PNG, JPG o WEBP de hasta 20 MB. Los ven todas las personas de la empresa.
+          PDF, Word, Excel, PowerPoint, CSV, TXT o imágenes de hasta 20 MB. Los ven todas las personas de la empresa.
         </p>
 
         <div aria-live="polite" className="text-sm">

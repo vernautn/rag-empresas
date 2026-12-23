@@ -307,6 +307,7 @@ class FakeAI:
         self.error: Exception | None = None
         self.sources = [1]
         self.file: ExcelContent | WordContent | None = None
+        self.wants_pdf = False
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
         self.history: list[dict] | None = None
@@ -335,6 +336,7 @@ class FakeAI:
         file_format = "none"
         if self.file:
             file_format = "xlsx" if isinstance(self.file, ExcelContent) else "docx"
+            file_format = "pdf" if self.wants_pdf else file_format
         return Answer(answer="Respuesta", sources=self.sources, file_format=file_format)
 
     def build_file(

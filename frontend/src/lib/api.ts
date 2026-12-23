@@ -30,8 +30,15 @@ export type Invitation = { id: string; email: string };
 
 export type ReceivedInvitation = { id: string; company_name: string };
 
+export type FileFormat = "docx" | "xlsx" | "pdf";
+
 /** Archivo que armó la IA. `path` es la ruta de la API para descargarlo. */
-export type GeneratedFile = { name: string; path: string };
+export type GeneratedFile = {
+  name: string;
+  path: string;
+  /** El primero es el que se pidió. */
+  formats: FileFormat[];
+};
 
 export type SheetPreview = {
   name: string;
@@ -61,6 +68,12 @@ export type Answer = { answer: string; sources: Source[]; file: GeneratedFile | 
 export type SavedConversation = { id: string; title: string };
 
 export type SavedExchange = Answer & { id: number; question: string };
+
+/** "pág. 3", o "diapositiva 3" en un PowerPoint. */
+export const pageLabel = ({ filename, page_number }: Source) =>
+  page_number === null
+    ? undefined
+    : `${/\.pptx$/i.test(filename) ? "diapositiva" : "pág."} ${page_number}`;
 
 /** Su mensaje se le puede mostrar al usuario. */
 export class ApiError extends Error {}
@@ -142,11 +155,11 @@ export const getExchanges = (companyId: string, id: string) =>
 export const getFilePreview = ({ path }: GeneratedFile) =>
   request<FilePreview>(`${path}/preview`);
 
-export async function downloadFile({ name, path }: GeneratedFile) {
-  const url = URL.createObjectURL(await (await send(path)).blob());
+export async function downloadFile({ name, path }: GeneratedFile, format: FileFormat) {
+  const url = URL.createObjectURL(await (await send(`${path}?format=${format}`)).blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = name;
+  link.download = name.replace(/\w+$/, format);
   link.click();
   // El navegador necesita la dirección hasta que empieza la descarga.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);

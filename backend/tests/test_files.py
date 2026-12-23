@@ -5,6 +5,7 @@ import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from pypdf import PdfReader
 
 from app import file_requests
 from app.chunking import split_text, without_overlap
@@ -17,6 +18,7 @@ from app.files import (
     Sheet,
     WordContent,
 )
+from app.pdf import render_pdf
 from tests.conftest import AUTH_A, AUTH_B, COMPANY_A
 from tests.helpers import FakeAI
 
@@ -157,6 +159,33 @@ def test_filename_is_valid(title: str, expected: str) -> None:
     assert file.filename == expected
 
 
+def pdf_text(data: bytes) -> str:
+    return "\n".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages)
+
+
+def test_pdf_has_the_same_data_and_never_reads_markup() -> None:
+    attack = '<font color="red">Sur</font> & Cía 日'
+    rows = [Row(cells=[f"{attack} {n}", "2026-03-05", "10.5"], sources=[1]) for n in range(80)]
+    file = GeneratedFile(content=excel(rows, title="Ventas <b>"), labels=LABELS)
+    text = pdf_text(render_pdf(file.content.title, file.preview()))
+    assert "Ventas <b>" in text
+    assert text.count('<font color="red">Sur</font> & Cía ?') == 80
+    assert text.count("Número") > 1  # El encabezado se repite en cada página.
+    assert "840,00" in text
+
+
+def test_pdf_splits_a_cell_taller_than_the_page() -> None:
+    long = " ".join(f"palabra{n}" for n in range(3000))
+    blocks = [
+        Block(type="heading", text="Plazos", table=[], sources=[]),
+        Block(type="table", text="Datos", table=[["Dato", "Detalle"], ["A", long]], sources=[1]),
+    ]
+    file = GeneratedFile(content=WordContent(title="T", summary="", blocks=blocks), labels=LABELS)
+    text = pdf_text(render_pdf("T", file.preview()))
+    assert all(f"palabra{n}" in text for n in range(3000))
+    assert "[1] Facturas.pdf, pág. 1" in text
+
+
 def test_overlap_between_chunks_is_removed() -> None:
     text = "\n".join(f"Factura {n} | cliente {n * 7} | {n * 13}.50" for n in range(200))
     chunks = split_text(text)
@@ -202,6 +231,30 @@ def test_creates_saves_and_downloads_a_file(client: TestClient, ai: FakeAI) -> N
     assert client.get(body["file"]["path"], headers=AUTH_B).status_code == 404
     assert client.get(preview_path, headers=AUTH_B).status_code == 404
     assert client.get(f"{url}/files/99", headers=AUTH_A).status_code == 404
+
+
+def test_downloads_in_pdf(client: TestClient, ai: FakeAI) -> None:
+    upload(client, "a.txt", "Factura 1")
+    ai.file = excel([Row(cells=["1", "", "10"], sources=[1])])
+    file = ask_for_file(client)["file"]
+    assert file["formats"] == ["xlsx", "pdf"]
+    response = client.get(f"{file['path']}?format=pdf", headers=AUTH_A)
+    assert response.headers["content-type"] == "application/pdf"
+    assert "Facturas.pdf" in response.headers["content-disposition"]
+    assert "10,00" in pdf_text(response.content)
+    assert client.get(f"{file['path']}?format=docx", headers=AUTH_A).status_code == 422
+
+
+def test_creates_a_pdf_when_asked(client: TestClient, ai: FakeAI) -> None:
+    upload(client, "a.txt", "Vence en marzo")
+    block = Block(type="paragraph", text="Vence en marzo", table=[], sources=[1])
+    ai.file = WordContent(title="Resumen", summary="Listo.", blocks=[block])
+    ai.wants_pdf = True
+    file = ask_for_file(client)["file"]
+    assert (file["name"], file["formats"]) == ("Resumen.pdf", ["pdf", "docx"])
+    assert "Vence en marzo" in pdf_text(client.get(file["path"], headers=AUTH_A).content)
+    word = client.get(f"{file['path']}?format=docx", headers=AUTH_A).content
+    assert "Vence en marzo [1]" in [p.text for p in Document(BytesIO(word)).paragraphs]
 
 
 def test_no_file_when_nothing_is_cited(client: TestClient, ai: FakeAI) -> None:

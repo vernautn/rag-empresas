@@ -1,13 +1,12 @@
 """Arma un archivo leyendo los documentos completos, no solo los fragmentos más parecidos."""
 
 from dataclasses import dataclass
-from typing import Literal
 
 from supabase import Client
 
 from app.ai import GeminiAI
 from app.chunking import without_overlap
-from app.files import GeneratedFile, cited_numbers
+from app.files import FileFormat, GeneratedFile, cited_numbers
 
 # Cerca de 60 mil tokens: entra holgado en el límite por minuto del plan gratis de Gemini.
 MAX_CHARS = 200_000
@@ -30,7 +29,7 @@ def create_file(
     company_id: str,
     request: str,
     embedding: list[float],
-    file_format: Literal["docx", "xlsx"],
+    file_format: FileFormat,
 ) -> FileAnswer:
     fragments, partial = _read_documents(supabase, company_id, embedding)
     content = ai.build_file(request, fragments, file_format)
@@ -40,7 +39,11 @@ def create_file(
         answer = content.summary or "No encontré datos para armar ese archivo."
         return FileAnswer(answer, [], None)
 
-    file = GeneratedFile(content=content, labels={n: _label(fragments[n - 1]) for n in cited})
+    file = GeneratedFile(
+        content=content,
+        labels={n: _label(fragments[n - 1]) for n in cited},
+        as_pdf=file_format == "pdf",
+    )
     answer = content.summary or f"Armé el archivo «{content.title}»."
     if partial:
         names = ", ".join(partial[:5]) + (f" y {len(partial) - 5} más" if len(partial) > 5 else "")
@@ -57,8 +60,9 @@ def create_file(
 
 
 def _label(fragment: dict) -> str:
-    page = fragment["page_number"]
-    return fragment["filename"] + (f", pág. {page}" if page else "")
+    filename, page = fragment["filename"], fragment["page_number"]
+    unit = "diapositiva" if filename.lower().endswith(".pptx") else "pág."
+    return filename + (f", {unit} {page}" if page else "")
 
 
 def _read_documents(

@@ -1,7 +1,7 @@
 "use client";
 
 import { type Ref, useEffect, useState } from "react";
-import type { GeneratedFile, Source } from "@/lib/api";
+import { type GeneratedFile, pageLabel, type Source } from "@/lib/api";
 import type { Exchange as ExchangeData } from "@/lib/use-conversations";
 import { FileCard } from "./file-card";
 import type { Shown } from "./workspace";
@@ -88,8 +88,8 @@ export function Exchange(props: Props) {
                       className="flex max-w-full gap-2 rounded-full bg-page px-3.5 py-1.5 text-left font-medium transition-colors hover:bg-marker aria-pressed:bg-marker"
                     >
                       <span className="truncate">{source.filename}</span>
-                      {source.page_number !== null && (
-                        <span className="shrink-0 text-faded">pág. {source.page_number}</span>
+                      {pageLabel(source) && (
+                        <span className="shrink-0 text-faded">{pageLabel(source)}</span>
                       )}
                     </button>
                   </li>

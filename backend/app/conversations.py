@@ -7,7 +7,15 @@ from pydantic import BaseModel
 from supabase import Client
 
 from app.auth import Membership, MembershipDep, SupabaseDep
-from app.files import ExcelPreview, GeneratedFile, WordPreview
+from app.files import (
+    DOWNLOADS,
+    MEDIA_TYPES,
+    ExcelPreview,
+    FileFormat,
+    GeneratedFile,
+    WordPreview,
+)
+from app.pdf import render_pdf
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
 
@@ -31,6 +39,7 @@ class Conversation(BaseModel):
 class FileLink(BaseModel):
     name: str
     path: str
+    formats: list[FileFormat]  # El primero es el que se pidió.
 
 
 class Exchange(BaseModel):
@@ -95,11 +104,17 @@ def download_file(
     exchange_id: ExchangeId,
     membership: MembershipDep,
     supabase: SupabaseDep,
+    format: FileFormat | None = None,
 ) -> Response:
     name, file = _find_file(supabase, membership, conversation_id, exchange_id)
+    chosen = format or file.extension
+    if chosen not in DOWNLOADS[file.extension]:
+        raise HTTPException(422, "Este archivo no se puede descargar en ese formato")
+    pdf = chosen == "pdf"
+    name = f"{name.rpartition('.')[0]}.{chosen}"
     return Response(
-        file.render(),
-        media_type=file.media_type,
+        render_pdf(file.content.title, file.preview()) if pdf else file.render(),
+        media_type=MEDIA_TYPES[chosen],
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
     )
 
@@ -146,7 +161,11 @@ def file_link(
     membership: Membership, conversation_id: UUID | str, exchange_id: int, name: str
 ) -> dict:
     path = f"/companies/{membership.company_id}/conversations/{conversation_id}"
-    return {"name": name, "path": f"{path}/files/{exchange_id}"}
+    return {
+        "name": name,
+        "path": f"{path}/files/{exchange_id}",
+        "formats": DOWNLOADS[name.rpartition(".")[2]],
+    }
 
 
 def require_conversation(

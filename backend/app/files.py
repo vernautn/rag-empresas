@@ -26,6 +26,20 @@ HEADER_COLOR = "DCEFE4"
 MONEY_FORMAT = "#,##0.00"
 MAX_COLUMN_WIDTH = 60
 
+type FileFormat = Literal["docx", "xlsx", "pdf"]
+
+# En qué formatos se puede descargar cada archivo. El primero es el que se pidió.
+DOWNLOADS: dict[str, tuple[FileFormat, ...]] = {
+    "docx": ("docx", "pdf"),
+    "xlsx": ("xlsx", "pdf"),
+    "pdf": ("pdf", "docx"),
+}
+MEDIA_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
+
 type Value = str | int | float | date
 Text = Annotated[str, AfterValidator(lambda text: _FORBIDDEN.sub("", text).strip())]
 
@@ -99,15 +113,13 @@ class GeneratedFile(BaseModel):
 
     content: ExcelContent | WordContent
     labels: dict[int, str]
+    as_pdf: bool = False  # Se pidió un PDF: por dentro es un documento de texto.
 
     @property
-    def extension(self) -> str:
+    def extension(self) -> FileFormat:
+        if self.as_pdf:
+            return "pdf"
         return "xlsx" if isinstance(self.content, ExcelContent) else "docx"
-
-    @property
-    def media_type(self) -> str:
-        kind = "spreadsheetml.sheet" if self.extension == "xlsx" else "wordprocessingml.document"
-        return f"application/vnd.openxmlformats-officedocument.{kind}"
 
     @property
     def filename(self) -> str:
@@ -115,6 +127,7 @@ class GeneratedFile(BaseModel):
         return f"{title or 'Archivo'}.{self.extension}"
 
     def render(self) -> bytes:
+        """El Word o el Excel. El PDF lo arma `app.pdf`."""
         if isinstance(self.content, ExcelContent):
             return _render_excel(self.content, self.labels)
         return _render_word(self.content, self.labels)

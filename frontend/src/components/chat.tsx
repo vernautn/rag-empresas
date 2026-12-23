@@ -64,7 +64,7 @@ export function Chat(props: Props) {
           <p className="mt-5 animate-appear text-center text-balance text-ink/80">
             {rest.store.documents?.length === 0
               ? "Todavía no hay documentos. Subí el primero con el botón + o arrastralo hasta acá."
-              : "Las respuestas salen de los documentos de la empresa. También podés pedir un Word o un Excel."}
+              : "Las respuestas salen de los documentos de la empresa. También podés pedir un Word, un Excel o un PDF."}
           </p>
         </div>
       </div>

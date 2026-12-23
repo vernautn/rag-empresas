@@ -163,6 +163,7 @@ select {
   }
 
   .button,
+  .button-quiet,
   .icon-button {
     transition:
       background-color 150ms,
@@ -171,24 +172,39 @@ select {
   }
 
   .button:active:not(:disabled),
+  .button-quiet:active:not(:disabled),
   .icon-button:active {
     transform: scale(0.96);
   }
 
-  .button {
+  .button,
+  .button-quiet {
     min-height: 2.75rem;
     border-radius: 999px;
-    background: var(--color-pen);
     padding: 0.5rem 1.25rem;
-    color: white;
     font-weight: 700;
+  }
+
+  .button {
+    background: var(--color-pen);
+    color: white;
+  }
+
+  .button-quiet {
+    background: var(--color-soft);
+    color: var(--color-pen-dark);
+  }
+
+  .button-quiet:hover:not(:disabled) {
+    background: var(--color-marker);
   }
 
   .button:hover:not(:disabled) {
     background: var(--color-pen-dark);
   }
 
-  .button:disabled {
+  .button:disabled,
+  .button-quiet:disabled {
     opacity: 0.5;
   }
 

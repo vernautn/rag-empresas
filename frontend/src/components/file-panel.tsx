@@ -4,20 +4,21 @@ import { useCallback, useEffect, useState } from "react";
 import {
   downloadFile,
   errorMessage,
+  type FileFormat,
   type FilePreview,
   type GeneratedFile,
   getFilePreview,
   type SheetPreview,
   type WordPreview,
 } from "@/lib/api";
-import { fileType, withoutExtension } from "./file-card";
+import { FORMAT, withoutExtension } from "./file-card";
 import { Icon } from "./icons";
 import { SidePanel } from "./side-panel";
 
 /** Muestra un archivo que armó la IA y permite descargarlo. */
 export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () => void }) {
   const [loaded, setLoaded] = useState<{ path: string; preview?: FilePreview; error?: string }>();
-  const [downloading, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState<FileFormat>();
   const [downloadError, setDownloadError] = useState<{ path: string; message: string }>();
   // Si se pasa de un archivo a otro, lo del anterior no se muestra.
   const current = loaded?.path === file.path ? loaded : undefined;
@@ -34,15 +35,15 @@ export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () 
     void load();
   }, [load]);
 
-  async function download() {
-    setDownloading(true);
+  async function download(format: FileFormat) {
+    setDownloading(format);
     setDownloadError(undefined);
     try {
-      await downloadFile(file);
+      await downloadFile(file, format);
     } catch (cause) {
       setDownloadError({ path: file.path, message: errorMessage(cause) });
     }
-    setDownloading(false);
+    setDownloading(undefined);
   }
 
   return (
@@ -50,19 +51,26 @@ export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () 
       subject={file}
       label="Archivo"
       title={withoutExtension(file.name)}
-      subtitle={fileType(file.name)}
+      subtitle={FORMAT[file.formats[0]]}
       wide
       onClose={onClose}
       actions={
-        <button
-          type="button"
-          disabled={downloading}
-          onClick={download}
-          className="button flex shrink-0 items-center gap-2 max-sm:px-3"
-        >
-          <Icon name="download" />
-          <span className="max-sm:sr-only">{downloading ? "Descargando…" : "Descargar"}</span>
-        </button>
+        <div className="flex shrink-0 gap-2">
+          {file.formats.map((format, index) => (
+            <button
+              key={format}
+              type="button"
+              disabled={Boolean(downloading)}
+              onClick={() => download(format)}
+              aria-label={`Descargar en ${FORMAT[format]}`}
+              title={`Descargar en ${FORMAT[format]}`}
+              className={`${index ? "button-quiet" : "button"} flex items-center gap-2 px-4`}
+            >
+              <Icon name="download" />
+              {downloading === format ? "Bajando…" : FORMAT[format]}
+            </button>
+          ))}
+        </div>
       }
     >
       {downloadError?.path === file.path && (
