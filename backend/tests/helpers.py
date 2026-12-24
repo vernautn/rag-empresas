@@ -6,7 +6,7 @@ from uuid import uuid4
 from PIL import Image
 from supabase import AuthApiError, PostgrestAPIError
 
-from app.ai import Answer
+from app.ai import EMBEDDING_DIMENSIONS, Answer
 from app.files import ExcelContent, WordContent
 
 
@@ -386,6 +386,10 @@ class FakeSupabase:
             self.files.pop(path, None)
 
 
+# Del tamaño que pide la base de verdad, y siempre el mismo: todo se parece a todo.
+VECTOR = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
+
+
 class FakeAI:
     def __init__(self) -> None:
         self.error: Exception | None = None
@@ -399,7 +403,7 @@ class FakeAI:
 
     def embed_documents(self, _title: str, texts: list[str]) -> list[list[float]]:
         self._maybe_fail()
-        return [[1.0, 0.0] for _ in texts]
+        return [VECTOR for _ in texts]
 
     def transcribe(self, _content: bytes, _mime_type: str) -> str:
         self._maybe_fail()
@@ -412,7 +416,7 @@ class FakeAI:
     def embed_query(self, question: str) -> list[float]:
         self._maybe_fail()
         self.embedded = question
-        return [1.0, 0.0]
+        return VECTOR
 
     def answer(self, question: str, fragments: list[dict]) -> Answer:
         self.answered = question

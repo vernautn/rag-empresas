@@ -50,7 +50,7 @@ La primera vez descarga las imágenes, que ocupan unos 5 GB en el disco; despué
 - **Correos:** no salen de esta computadora. Se leen en http://localhost:54324.
 - **IA:** para preguntar o subir documentos, poné en `backend/.env.pruebas` una clave de Gemini que no sea la de producción. Volver a crear el entorno la conserva.
 - **Apagar Supabase sin borrar nada:** `npx supabase stop` desde la raíz, y `npx supabase start` para volver a prenderlo.
-- **Red:** Docker abre los puertos 54321, 54322 y 54324 a toda la red, con claves que son iguales en cualquier computadora. No cargues datos verdaderos.
+- **Red:** Docker abre los puertos 54321, 54322 y 54324 a toda la red, con claves que son iguales en cualquier computadora. Quien esté en la misma red puede leer y cambiar esos datos y, desde ahí, llegar a otros servicios de esta computadora. No cargues datos verdaderos y, en una red ajena, apagalo con `npx supabase stop`.
 
 ### Backend
 
@@ -110,11 +110,19 @@ El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, es
 
 Antes de publicarlo falta: HTTPS y un límite de pedidos por dirección IP delante de la API. El cupo de pedidos lentos se cuenta en memoria: vale para un solo proceso del servidor.
 
-Tests:
+### Tests del backend
+
+Son dos grupos, y cada uno se corre con su comando, desde `backend/`:
 
 ```powershell
-.\.venv\Scripts\python -m pytest
+.\.venv\Scripts\python -m pytest                      # rápidos: no necesitan Docker ni la base
+.\.venv\Scripts\python -m pytest tests/integracion    # de integración: contra la base de pruebas
 ```
+
+- **Rápidos:** usan una imitación de la base en memoria. El primer comando corre solo estos.
+- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos dos minutos.
+
+Al agregar una ruta que recibe un identificador, hay que sumarla a la lista de `backend/tests/integracion/test_isolation.py`: hasta entonces, ese test falla.
 
 ### Frontend
 

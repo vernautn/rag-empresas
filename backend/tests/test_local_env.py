@@ -5,7 +5,8 @@ import pytest
 from dotenv import dotenv_values
 
 from app import config
-from scripts import local_env, serve
+from app.people import NewInvitation
+from scripts import local_env, sample_data, serve
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 STATUS = {
@@ -106,13 +107,33 @@ def test_only_local_commands_are_used(computer: Computer) -> None:
 
 
 @pytest.mark.parametrize("command", ["crear", "borrar"])
-@pytest.mark.parametrize("host", ["ssh://root@otro.com", "tcp://192.168.0.10:2375", ""])
+@pytest.mark.parametrize(
+    "host",
+    [
+        "ssh://root@otro.com",
+        "tcp://192.168.0.10:2375",
+        "npipe:////192.0.2.1/pipe/docker_engine",
+        "npipe:////./UNC/192.0.2.1/pipe/docker_engine",  # Windows también llega así a otra.
+        "",
+    ],
+)
 def test_refuses_docker_on_another_computer(computer: Computer, command: str, host: str) -> None:
     computer.docker_host = host
 
     with pytest.raises(SystemExit, match="Docker"):
         local_env.main([command])
     assert computer.changes() == []
+
+
+@pytest.mark.parametrize(
+    "host", ["npipe:////./pipe/dockerDesktopLinuxEngine", "unix:///var/run/docker.sock"]
+)
+def test_accepts_docker_on_this_computer(computer: Computer, host: str) -> None:
+    computer.docker_host = host
+
+    local_env.main(["borrar"])
+
+    assert computer.changes()
 
 
 @pytest.mark.parametrize("command", ["crear", "borrar"])
@@ -143,6 +164,11 @@ def test_does_not_load_data_in_another_computer(computer: Computer) -> None:
         local_env.main(["crear"])
     assert not computer.loaded
     assert not (local_env.ROOT / "backend" / ".env.pruebas").exists()
+
+
+def test_the_app_accepts_the_sample_emails() -> None:
+    for _, email, _, _ in sample_data.PEOPLE:
+        assert NewInvitation(email=email).email == email
 
 
 def test_serve_sets_the_environment_and_its_port(monkeypatch: pytest.MonkeyPatch) -> None:

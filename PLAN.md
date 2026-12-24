@@ -28,6 +28,7 @@ Las que dicen **frena** hay que contestarlas antes de esa etapa. En las demás, 
 | D11 | Quién confirma las fechas detectadas | Quien subió el documento o un administrador | 5 |
 | D12 | Cuántos documentos enteros por mes y de qué tamaño | 30 por empresa, y hasta 400 mil caracteres por pedido (unas 130 páginas). Con los precios de hoy son hasta unos 6 centavos de dólar por pedido: menos de 2 dólares por empresa y por mes | 6 |
 | D13 | **Frena la etapa 9.** Drive: elegir archivos o sincronizar una carpeta entera | Empezar por elegir archivos. Leer carpetas enteras necesita un permiso que Google exige auditar todos los años | 9 |
+| D14 | Qué ve en sus chats viejos quien pierde el acceso a una carpeta privada | Ocultarle las respuestas y los archivos que usaron esos documentos, con el aviso "Usó documentos que ya no podés ver". Hoy los sigue viendo. Si recupera el acceso, vuelven a aparecer | 0, 2 |
 
 ## Qué falta para poder probar todo
 
@@ -113,7 +114,7 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
     2. Con `APP_ENV=pruebas`, el servidor **no arranca** si la dirección de Supabase no es de esta computadora.
     3. `GET /environment` responde `{"environment": "pruebas"}` en pruebas y 404 en producción. `GET /health` no cambia.
     4. La app real (puertos 3000 y 8000) y la de pruebas (3010 y 8010) pueden estar prendidas a la vez sin mezclarse. `.claude/launch.json` tiene las cuatro.
-- [ ] **T0.2 Tests contra la base de verdad**
+- [x] **T0.2 Tests contra la base de verdad**
   - `backend/tests/integracion/`, con la IA simulada. Cubre primero lo que ya existe: aislamiento entre empresas, carpetas privadas, límites de uso con 10 pedidos a la vez, invitaciones y tope de empresas.
   - Criterios: si la base no está prendida, **fallan**, no se saltean; cada test crea sus datos y no depende del orden.
 - [ ] **T0.3 Tests de punta a punta en el navegador**
@@ -125,6 +126,10 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 - [ ] **T0.5 Documentos trabados al reiniciar**
   - Al arrancar, lo que quedó a medio leer pasa a "No se pudo leer", con el motivo, y se devuelve su cupo.
   - Prueba: cortar el servidor mientras lee y volver a prenderlo.
+- [ ] **T0.6 Perder el acceso a una carpeta también tapa lo viejo** (D14)
+  - Apareció al revisar T0.2: quien pierde una carpeta privada ya no ve sus documentos, pero en sus chats quedan las respuestas y los archivos armados con ellos, y ese texto se le vuelve a mandar a la IA.
+  - Criterios: si alguna fuente guardada está en una carpeta que la persona no ve, no se le muestra la respuesta, no se baja ni se previsualiza el archivo y no se le manda ese texto a la IA. Si recupera el acceso, vuelve a verlos.
+  - Es parcial: hoy solo se guardan las fuentes citadas, y se pierden si se borra el documento. T2.3 lo completa.
 
 ---
 
@@ -195,6 +200,7 @@ Al subir se busca un documento con el **mismo nombre** (sin distinguir mayúscul
   2. Las respuestas que usaron la vieja muestran "Usó una versión anterior de (nombre)" y **no se le mandan más a la IA** como contexto.
   3. Los archivos ya armados con la vieja llevan el mismo aviso.
   4. Una pregunta que estaba en curso durante el cambio queda marcada igual.
+  5. Lo que T0.6 oculta por perder el acceso a una carpeta pasa a mirar todos los documentos usados, también los que después se borraron.
 - [ ] **T2.4 Pantallas**: el aviso, el botón, el progreso y el error, también en celular y con teclado.
 
 Punta a punta:

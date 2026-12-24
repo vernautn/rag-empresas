@@ -28,6 +28,16 @@ USER_B = "00000000-0000-0000-0000-00000000000b"
 AUTH_A = {"Authorization": "Bearer token-a"}
 AUTH_B = {"Authorization": "Bearer token-b"}
 
+# Usan la base de pruebas: van aparte, con sus propias claves.
+collect_ignore = ["integracion"]
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    terminalreporter.write_line(
+        "Estos son solo los tests rápidos. Los de integración se corren aparte:"
+        " python -m pytest tests/integracion"
+    )
+
 
 @pytest.fixture
 def db() -> FakeSupabase:

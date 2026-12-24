@@ -52,7 +52,8 @@ def require_this_computer() -> None:
     if url and not config.is_local(url):
         sys.exit("En backend/.env.pruebas, SUPABASE_URL es de otra computadora. No se tocó nada.")
     host = run("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", quiet=True)
-    if not host.startswith(("npipe://", "unix://")):
+    # El punto es esta computadora: en su lugar puede ir la dirección de otra.
+    if not host.startswith(("npipe:////./pipe/", "unix://")):
         sys.exit("Docker está usando otra computadora. No se tocó nada.")
 
 

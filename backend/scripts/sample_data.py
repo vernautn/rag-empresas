@@ -22,11 +22,11 @@ CARO = "a0000000-0000-4000-8000-000000000003"
 DANI = "a0000000-0000-4000-8000-000000000004"
 EVA = "b0000000-0000-4000-8000-000000000001"
 PEOPLE = [
-    (ANA, "ana@empresa-a.test", COMPANY_A, "admin"),
-    (BETO, "beto@empresa-a.test", COMPANY_A, "admin"),
-    (CARO, "caro@empresa-a.test", COMPANY_A, "member"),  # Ve la carpeta privada.
-    (DANI, "dani@empresa-a.test", COMPANY_A, "member"),  # No la ve.
-    (EVA, "eva@empresa-b.test", COMPANY_B, "admin"),
+    (ANA, "ana@empresa-a.example.com", COMPANY_A, "admin"),
+    (BETO, "beto@empresa-a.example.com", COMPANY_A, "admin"),
+    (CARO, "caro@empresa-a.example.com", COMPANY_A, "member"),  # Ve la carpeta privada.
+    (DANI, "dani@empresa-a.example.com", COMPANY_A, "member"),  # No la ve.
+    (EVA, "eva@empresa-b.example.com", COMPANY_B, "admin"),
 ]
 
 PRIVATE_FOLDER = "a0000000-0000-4000-8000-0000000000f1"
