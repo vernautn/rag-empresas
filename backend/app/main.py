@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.companies import router as companies_router
-from app.config import ServerSettings
+from app.config import app_env, get_settings
 from app.conversations import router as conversations_router
 from app.documents import router as documents_router
 from app.folders import router as folders_router
@@ -11,13 +11,16 @@ from app.people import router as people_router
 from app.questions import router as questions_router
 from app.usage import router as usage_router
 
+# Al arrancar, y no en el primer pedido: con las claves mal puestas, el servidor no prende.
+settings = get_settings()
+
 # Sin la documentación automática, que le muestra a cualquiera todas las rutas.
 app = FastAPI(title="RAG Empresas API", version="0.1.0", openapi_url=None)
 app.add_middleware(BodyLimit)
 app.add_middleware(SecurityHeaders)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[ServerSettings().frontend_origin],
+    allow_origins=[settings.frontend_origin],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -33,3 +36,11 @@ app.include_router(usage_router)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+if app_env() == "pruebas":
+
+    @app.get("/environment")
+    def environment() -> dict[str, str]:
+        """Para comprobar, antes de probar algo, que no es la app verdadera."""
+        return {"environment": "pruebas"}

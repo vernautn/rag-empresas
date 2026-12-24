@@ -1,0 +1,57 @@
+# Copia local de Supabase para pruebas. La maneja backend/scripts/local_env.py.
+# No configura el proyecto real: eso se hace en su panel.
+project_id = "rag-empresas-pruebas"
+
+[api]
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17 # La misma que el proyecto real.
+
+[db.seed]
+enabled = false # Los datos de prueba los carga backend/scripts/sample_data.py.
+
+[auth]
+site_url = "http://localhost:3010"
+# Adonde vuelven los enlaces de confirmar la cuenta y de recuperar la contraseña.
+additional_redirect_urls = ["http://localhost:3010", "http://localhost:3010/**"]
+# Las mismas reglas que el proyecto real, y que frontend/src/lib/password.ts.
+minimum_password_length = 8
+password_requirements = "letters_digits"
+
+[auth.email]
+enable_confirmations = true
+
+# Bandeja de correo: los mensajes se ven en http://localhost:54324 y no salen de esta computadora.
+[local_smtp]
+enabled = true
+port = 54324
+
+[storage]
+file_size_limit = "50MiB"
+
+[storage.s3_protocol]
+enabled = false
+
+[storage.vector]
+enabled = false
+
+# Lo que la app no usa queda apagado, para ahorrar memoria.
+[realtime]
+enabled = false
+
+[studio]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[db.pooler]
+enabled = false

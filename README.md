@@ -13,22 +13,60 @@ Plataforma para que las empresas suban sus documentos (PDF, Word, Excel, PowerPo
 
 ## Desarrollo
 
-Requiere Python 3.13+ y Node.js. Comandos para PowerShell, desde la raíz del repo.
+Requiere Python 3.13+, Node.js y, para el entorno de pruebas, Docker Desktop. Los comandos son para PowerShell.
+
+Hay dos entornos, que pueden estar prendidos a la vez:
+
+| | Web | API | Datos | Claves |
+| --- | --- | --- | --- | --- |
+| `pruebas` | http://localhost:3010 | http://localhost:8010 | Inventados, en esta computadora | `backend/.env.pruebas` y `frontend/.env.pruebas`, que se escriben solos |
+| `produccion` | http://localhost:3000 | http://localhost:8000 | **Los verdaderos**, en Supabase | `backend/.env` y `frontend/.env.local` |
+
+`APP_ENV` dice cuál se usa, y los comandos de abajo ya lo definen. Sin `APP_ENV`, no arranca ni la API ni la web. Con `APP_ENV=pruebas`, las dos se niegan a arrancar si las direcciones no son de esta computadora.
+
+### Instalar
+
+Una sola vez, desde la raíz del repo:
+
+```powershell
+npm install                      # la herramienta de Supabase
+npm --prefix frontend install
+python -m venv backend\.venv
+.\backend\.venv\Scripts\python -m pip install -e "backend[dev]"
+```
+
+### Entorno de pruebas
+
+Con Docker Desktop abierto, desde `backend/`:
+
+```powershell
+.\.venv\Scripts\python -m scripts.local_env crear    # crea todo desde cero; si ya existía, lo borra antes
+.\.venv\Scripts\python -m scripts.local_env borrar   # borra todos los datos de pruebas
+```
+
+La primera vez descarga las imágenes, que ocupan unos 5 GB en el disco; después tarda alrededor de un minuto. Las personas, contraseñas y documentos inventados están en `backend/scripts/sample_data.py`.
+
+- **Prender la app:** `.\.venv\Scripts\python scripts\serve.py pruebas` desde `backend/`, y `npm run dev:pruebas` desde `frontend/`.
+- **Correos:** no salen de esta computadora. Se leen en http://localhost:54324.
+- **IA:** para preguntar o subir documentos, poné en `backend/.env.pruebas` una clave de Gemini que no sea la de producción. Volver a crear el entorno la conserva.
+- **Apagar Supabase sin borrar nada:** `npx supabase stop` desde la raíz, y `npx supabase start` para volver a prenderlo.
+- **Red:** Docker abre los puertos 54321, 54322 y 54324 a toda la red, con claves que son iguales en cualquier computadora. No cargues datos verdaderos.
 
 ### Backend
 
+Desde `backend/`:
+
 ```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]"
 Copy-Item .env.example .env   # completar las claves
-.\.venv\Scripts\python -m fastapi dev app/main.py
+.\.venv\Scripts\python scripts\serve.py produccion
 ```
 
 API en http://localhost:8000.
 
 | Ruta | Qué hace |
 | --- | --- |
+| `GET /health` | Dice si está encendida |
+| `GET /environment` | Responde `pruebas` en el entorno de pruebas; en producción no existe |
 | `POST /companies` | Crea una empresa; quien la crea queda como administrador. Hasta 5 por persona |
 | `GET /companies` | Lista las empresas del usuario |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta |
@@ -56,7 +94,7 @@ API en http://localhost:8000.
 
 Las invitaciones no envían correos: la persona la ve al ingresar con ese mismo correo, ya confirmado.
 
-Todas requieren `Authorization: Bearer <token de Supabase>`. Las que llevan `company_id`, además, que el usuario sea miembro de esa empresa.
+Salvo las dos primeras, todas requieren `Authorization: Bearer <token de Supabase>`. Las que llevan `company_id`, además, que el usuario sea miembro de esa empresa.
 
 Cada empresa tiene un plan con límites por mes de preguntas, archivos armados y documentos subidos. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429.
 
@@ -80,9 +118,9 @@ Tests:
 
 ### Frontend
 
+Desde `frontend/`:
+
 ```powershell
-cd frontend
-npm install
 Copy-Item .env.example .env.local
 npm run dev
 ```

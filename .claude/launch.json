@@ -4,7 +4,7 @@
     {
       "name": "backend",
       "runtimeExecutable": "backend\\.venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--port", "8000"],
+      "runtimeArgs": ["backend\\scripts\\serve.py", "produccion"],
       "port": 8000
     },
     {
@@ -12,6 +12,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "backend-pruebas",
+      "runtimeExecutable": "backend\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["backend\\scripts\\serve.py", "pruebas"],
+      "port": 8010
+    },
+    {
+      "name": "frontend-pruebas",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev:pruebas"],
+      "port": 3010
     }
   ]
 }

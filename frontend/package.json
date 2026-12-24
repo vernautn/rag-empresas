@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H localhost",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node scripts/next.mjs produccion dev -H localhost",
+    "dev:pruebas": "node scripts/next.mjs pruebas dev -H localhost -p 3010",
+    "build": "node scripts/next.mjs produccion build",
+    "build:pruebas": "node scripts/next.mjs pruebas build",
+    "start": "node scripts/next.mjs produccion start",
+    "start:pruebas": "node scripts/next.mjs pruebas start -H localhost -p 3010",
     "lint": "eslint"
   },
   "dependencies": {

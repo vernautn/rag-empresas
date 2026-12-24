@@ -1,6 +1,6 @@
 # Plan de mejoras para empresas
 
-Rama de trabajo: `mejoras-empresa`. Escrito el 24/12/2026 sobre el commit `a46c1d9`. Todavía no se programó nada de esto.
+Rama de trabajo: `mejoras-empresa`. Escrito el 24/12/2026 sobre el commit `a46c1d9`. Las tareas marcadas con [x] están hechas, aprobadas y subidas a la rama.
 
 - [Decisiones que tenés que tomar](#decisiones-que-tenés-que-tomar)
 - [Qué falta para poder probar todo](#qué-falta-para-poder-probar-todo)
@@ -15,7 +15,7 @@ Las que dicen **frena** hay que contestarlas antes de esa etapa. En las demás, 
 
 | # | Decisión | Recomendado | Afecta |
 | --- | --- | --- | --- |
-| D1 | **Frena.** Dónde probar sin tocar producción | Instalar Docker Desktop en esta compu y correr ahí una copia local de Supabase. Es gratis y queda aislada. La alternativa es pagar Supabase Pro para tener otro proyecto: el plan gratis permite dos activos y ya están usados (`rag-empresas` y `vernatizaciones-produccion`) | Todo |
+| D1 | **Decidido el 24/12/2026: Docker en esta compu.** Dónde probar sin tocar producción | Instalar Docker Desktop en esta compu y correr ahí una copia local de Supabase. Es gratis y queda aislada. La alternativa es pagar Supabase Pro para tener otro proyecto: el plan gratis permite dos activos y ya están usados (`rag-empresas` y `vernatizaciones-produccion`) | Todo |
 | D2 | **Frena la primera copia real.** Dónde se guardan las copias | Cloudflare R2: 10 GB gratis, sin costo por descargar, y permite bloquear el borrado por una cantidad de días. Puede pedir una tarjeta al activarlo. Alternativa: Backblaze B2, también con 10 GB gratis | 1 |
 | D3 | **Frena la primera copia real.** Quién guarda la clave de las copias | Vos, en dos lugares distintos (un gestor de contraseñas y un papel). Si se pierde, las copias no se pueden abrir: nadie la puede recuperar | 1 |
 | D4 | Cada cuánto y por cuánto tiempo | Una copia por día. Se guardan las de los últimos 30 días y una por mes durante un año | 1 |
@@ -104,7 +104,7 @@ Condiciona cómo hay que hacer las cosas:
 
 No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 
-- [ ] **T0.1 Copia local de Supabase**
+- [x] **T0.1 Copia local de Supabase**
   - `supabase/config.toml` con las mismas reglas que producción: correo confirmado y contraseñas de 8 caracteres con letras y números. Los correos se ven en la bandeja local, no salen.
   - `APP_ENV` (`pruebas` o `produccion`, obligatorio) decide qué archivo de claves se lee. `backend/.env.pruebas` queda fuera de git, que ya ignora `.env.*`.
   - Datos de prueba: empresas A y B; en A, dos administradores y dos miembros; una carpeta privada; documentos inventados.

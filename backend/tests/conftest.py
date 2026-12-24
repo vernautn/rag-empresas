@@ -1,7 +1,18 @@
+import os
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+
+# Antes de importar la app, que los lee al arrancar. Van por encima de cualquier archivo de claves.
+os.environ |= {
+    "APP_ENV": "pruebas",
+    "SUPABASE_URL": "http://127.0.0.1:54321",
+    "SUPABASE_SECRET_KEY": "inventada",
+    "GEMINI_API_KEY": "inventada",
+    "GEMINI_MODEL": "inventado",
+    "FRONTEND_ORIGIN": "http://localhost:3000",
+}
 
 from app import documents
 from app.ai import get_ai

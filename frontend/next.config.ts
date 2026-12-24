@@ -2,6 +2,25 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 
+const { APP_ENV } = process.env;
+if (APP_ENV !== "pruebas" && APP_ENV !== "produccion") {
+  throw new Error('Falta APP_ENV: tiene que ser "pruebas" o "produccion".');
+}
+const isTest = APP_ENV === "pruebas";
+
+// Next completa con .env.local, que apunta a producción, cualquier variable que falte. Sin este
+// control, la web de pruebas usaría los datos verdaderos sin avisar.
+if (isTest) {
+  for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_API_URL"]) {
+    const url = URL.parse(process.env[name] ?? "");
+    const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname ?? "");
+    // En el 8000 de esta computadora está la API verdadera.
+    if (!isLocal || !/^https?:$/.test(url?.protocol ?? "") || url?.port === "8000") {
+      throw new Error(`Con APP_ENV=pruebas, ${name} tiene que ser la de pruebas de esta computadora.`);
+    }
+  }
+}
+
 // La página solo puede hablar con su propio servidor, la API y Supabase: si algún día se colara
 // código ajeno, no podría mandar los datos a otro lado.
 const connections = [
@@ -25,6 +44,8 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Cada entorno compila en su carpeta: así las dos webs pueden estar prendidas a la vez.
+  distDir: isTest ? ".next-pruebas" : ".next",
   devIndicators: false, // Tapaba el botón de cerrar sesión.
   poweredByHeader: false,
   cacheComponents: true,
@@ -41,6 +62,7 @@ const nextConfig: NextConfig = {
     },
   ],
   turbopack: {
+    root: __dirname, // En la carpeta de arriba hay otro package-lock.json, y Next elegiría esa.
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

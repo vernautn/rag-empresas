@@ -13,6 +13,7 @@ __pycache__/
 # Node
 node_modules/
 .next/
+.next-pruebas/
 
 # Documentos subidos en desarrollo
 /storage/
@@ -25,3 +26,7 @@ node_modules/
 Thumbs.db
 .vscode/
 .idea/
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
