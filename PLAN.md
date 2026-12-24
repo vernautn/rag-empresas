@@ -28,7 +28,7 @@ Las que dicen **frena** hay que contestarlas antes de esa etapa. En las demás, 
 | D11 | Quién confirma las fechas detectadas | Quien subió el documento o un administrador | 5 |
 | D12 | Cuántos documentos enteros por mes y de qué tamaño | 30 por empresa, y hasta 400 mil caracteres por pedido (unas 130 páginas). Con los precios de hoy son hasta unos 6 centavos de dólar por pedido: menos de 2 dólares por empresa y por mes | 6 |
 | D13 | **Frena la etapa 9.** Drive: elegir archivos o sincronizar una carpeta entera | Empezar por elegir archivos. Leer carpetas enteras necesita un permiso que Google exige auditar todos los años | 9 |
-| D14 | Qué ve en sus chats viejos quien pierde el acceso a una carpeta privada | Ocultarle las respuestas y los archivos que usaron esos documentos, con el aviso "Usó documentos que ya no podés ver". Hoy los sigue viendo. Si recupera el acceso, vuelven a aparecer | 0, 2 |
+| D14 | **Decidido el 24/12/2026: ocultarlas.** Qué ve en sus chats viejos quien pierde el acceso a una carpeta privada | Ocultarle las respuestas y los archivos que usaron esos documentos, con el aviso "Usó documentos que ya no podés ver". Hoy los sigue viendo. Si recupera el acceso, vuelven a aparecer | 0, 2 |
 
 ## Qué falta para poder probar todo
 
