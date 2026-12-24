@@ -67,9 +67,10 @@ El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, es
 - **Datos:** solo el backend lee y escribe en la base; con la clave pública de la web no se accede a ninguna tabla. Cada ruta revisa la sesión, la empresa y las carpetas.
 - **Archivos subidos:** se abren en un proceso aparte, con tope de memoria (1 GB) y de tiempo (90 segundos), porque un archivo chico puede estar armado para agotar el servidor. Ver `app/sandbox.py`.
 - **Pedidos:** hay un tamaño máximo, y cada persona puede tener hasta 4 pedidos lentos a la vez. Ver `app/limits.py`.
+- **Contraseñas:** al menos 8 caracteres, con letras y números. Lo piden la web y Supabase; lo de Supabase se configura en su panel (Authentication > Sign In / Providers > Email), no en este repositorio.
 - **Límites de uso:** lo que falla por culpa del pedido cuenta igual, para que repetirlo no permita usar la IA sin límite.
 
-Antes de publicarlo falta: HTTPS, un límite de pedidos por dirección IP delante de la API, y subir el largo mínimo de las contraseñas en Supabase (Authentication > Sign In / Providers > Email). El cupo de pedidos lentos se cuenta en memoria: vale para un solo proceso del servidor.
+Antes de publicarlo falta: HTTPS y un límite de pedidos por dirección IP delante de la API. El cupo de pedidos lentos se cuenta en memoria: vale para un solo proceso del servidor.
 
 Tests:
 
