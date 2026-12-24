@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, StringConstraints
 
 from app.auth import SupabaseDep, UserDep
@@ -27,12 +27,14 @@ class Company(BaseModel):
 @router.post("", status_code=201, response_model=Company)
 def create_company(body: NewCompany, user: UserDep, supabase: SupabaseDep) -> dict:
     """Quien la crea queda como administrador."""
-    company = (
+    created = (
         supabase.rpc("create_company", {"p_name": body.name, "p_user_id": user.id})
         .execute()
-        .data[0]
+        .data
     )
-    return company | {"is_admin": True}
+    if not created:
+        raise HTTPException(409, "Llegaste al máximo de empresas que puede crear una persona")
+    return created[0] | {"is_admin": True}
 
 
 @router.get("", response_model=list[Company])

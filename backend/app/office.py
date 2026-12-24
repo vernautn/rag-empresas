@@ -18,6 +18,7 @@ from app.pages import MAX_TEXT_CHARS, ExtractionError, Page, TooMuchText, clean
 # Un archivo de pocos MB puede ocupar gigas al descomprimirse.
 MAX_UNZIPPED_BYTES = 300 * 1024 * 1024
 MAX_ZIP_ENTRIES = 20_000
+ZIP_ENTRY = b"PK\x01\x02"  # Así empieza cada entrada en el índice de un zip.
 
 HEADER_SEARCH_ROWS = 10
 MAX_TITLE_CHARS = 200
@@ -28,6 +29,8 @@ _SKIPPED = {"pPr", "rPr", "Fallback", "fld", "moveFrom"}
 
 def office_kind(content: bytes) -> str | None:
     """Extensión que corresponde a lo que hay adentro del archivo, sin importar su nombre."""
+    if content.count(ZIP_ENTRY) > MAX_ZIP_ENTRIES:
+        return None  # Solo listar lo que tiene adentro ya llevaría mucha memoria.
     try:
         with ZipFile(BytesIO(content)) as archive:
             if "[Content_Types].xml" not in archive.namelist():

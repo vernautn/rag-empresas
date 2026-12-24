@@ -25,11 +25,11 @@ Copy-Item .env.example .env   # completar las claves
 .\.venv\Scripts\python -m fastapi dev app/main.py
 ```
 
-API en http://localhost:8000 y documentación en http://localhost:8000/docs.
+API en http://localhost:8000.
 
 | Ruta | Qué hace |
 | --- | --- |
-| `POST /companies` | Crea una empresa; quien la crea queda como administrador |
+| `POST /companies` | Crea una empresa; quien la crea queda como administrador. Hasta 5 por persona |
 | `GET /companies` | Lista las empresas del usuario |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta |
 | `GET /companies/{company_id}/documents` | Lista los documentos que el usuario puede ver y su estado |
@@ -61,6 +61,15 @@ Todas requieren `Authorization: Bearer <token de Supabase>`. Las que llevan `com
 Cada empresa tiene un plan con límites por mes de preguntas, archivos armados y documentos subidos. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429.
 
 El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, ese documento queda sin terminar y hay que volver a subirlo.
+
+### Seguridad
+
+- **Datos:** solo el backend lee y escribe en la base; con la clave pública de la web no se accede a ninguna tabla. Cada ruta revisa la sesión, la empresa y las carpetas.
+- **Archivos subidos:** se abren en un proceso aparte, con tope de memoria (1 GB) y de tiempo (90 segundos), porque un archivo chico puede estar armado para agotar el servidor. Ver `app/sandbox.py`.
+- **Pedidos:** hay un tamaño máximo, y cada persona puede tener hasta 4 pedidos lentos a la vez. Ver `app/limits.py`.
+- **Límites de uso:** lo que falla por culpa del pedido cuenta igual, para que repetirlo no permita usar la IA sin límite.
+
+Antes de publicarlo falta: HTTPS, un límite de pedidos por dirección IP delante de la API, y subir el largo mínimo de las contraseñas en Supabase (Authentication > Sign In / Providers > Email). El cupo de pedidos lentos se cuenta en memoria: vale para un solo proceso del servidor.
 
 Tests:
 

@@ -2,7 +2,7 @@ import codecs
 import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 
 from PIL import Image, ImageOps
@@ -39,6 +39,8 @@ EXTENSIONS = {
 OLD_OFFICE = {"doc": "docx", "xls": "xlsx", "ppt": "pptx"}
 
 MAX_OCR_PAGES = 50
+# Muchas páginas pueden usar la misma imagen, y cada una se lleva su copia.
+MAX_OCR_BYTES = 60 * 1024 * 1024
 OCR_WORKERS = 4
 MAX_IMAGE_SIDE = 3000
 MAX_IMAGE_PIXELS = 80_000_000
@@ -48,6 +50,15 @@ OLE_SIGNATURE = b"\xd0\xcf\x11\xe0"  # Office antiguo, o moderno con contraseña
 
 # Recibe el contenido de una imagen o de un PDF de una página, y su tipo.
 Transcriber = Callable[[bytes, str], str]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """Lo que se pudo leer sin la IA, y lo que falta pasar por OCR."""
+
+    pages: list[Page]
+    scans: dict[int | None, bytes] = field(default_factory=dict)  # Por número de página.
+    scan_type: str = PDF
 
 
 def detect_type(filename: str, content: bytes) -> str | None:
@@ -85,27 +96,50 @@ def rejection_reason(filename: str, content: bytes) -> str:
     )
 
 
-def extract_pages(content: bytes, mime_type: str, transcribe: Transcriber) -> list[Page]:
+def extract_pages(
+    content: bytes,
+    mime_type: str,
+    transcribe: Transcriber,
+    read: Callable[[bytes, str], Reading] | None = None,
+) -> list[Page]:
+    """`read` es quien abre el archivo: por defecto, `read_file`."""
+    reading = (read or read_file)(content, mime_type)
+    with ThreadPoolExecutor(OCR_WORKERS) as executor:
+        texts = executor.map(
+            lambda scan: transcribe(scan, reading.scan_type), reading.scans.values()
+        )
+        scanned = [
+            Page(clean(text), number)
+            for number, text in zip(reading.scans, texts, strict=True)
+        ]
+    pages = [page for page in reading.pages + scanned if page.text]
+    if not pages:
+        raise ExtractionError("No se encontró texto en el archivo.")
+    _check_length(pages)
+    return sorted(pages, key=lambda page: page.number or 0)
+
+
+def read_file(content: bytes, mime_type: str) -> Reading:
+    """Abre el archivo. Puede agotar la memoria: el servidor usa `app.sandbox`."""
     if mime_type == PDF:
-        pages = _extract_pdf(content, transcribe)
-    elif mime_type == TXT:
+        return _read_pdf(content)
+    if mime_type in IMAGE_FORMATS:
+        return Reading([], {None: _prepare_image(content, mime_type)}, JPEG)
+    if mime_type == TXT:
         pages = [Page(clean(_decode(content)))]
     elif mime_type == CSV:
         pages = read_csv(_decode(content))
     elif mime_type in OFFICE_READERS:
         pages = _read_office(content, mime_type)
-    elif mime_type in IMAGE_FORMATS:
-        image = _prepare_image(content, mime_type)
-        pages = [Page(clean(transcribe(image, JPEG)))]
     else:
         raise ExtractionError("Tipo de archivo no soportado.")
+    _check_length(pages)
+    return Reading(pages)
 
-    pages = [page for page in pages if page.text]
-    if not pages:
-        raise ExtractionError("No se encontró texto en el archivo.")
-    if sum(len(page.text) for page in pages) > MAX_TEXT_CHARS:
+
+def _check_length(pages: list[Page]) -> None:
+    if sum(len(page.head) + len(page.text) for page in pages) > MAX_TEXT_CHARS:
         raise TooMuchText
-    return pages
 
 
 def _read_office(content: bytes, mime_type: str) -> list[Page]:
@@ -119,45 +153,43 @@ def _read_office(content: bytes, mime_type: str) -> list[Page]:
         raise ExtractionError("No se pudo leer el archivo. Puede estar dañado.") from error
 
 
-def _extract_pdf(content: bytes, transcribe: Transcriber) -> list[Page]:
-    texts, scanned = _read_pdf(content)
-    if len(scanned) > MAX_OCR_PAGES:
-        raise ExtractionError(
-            f"El PDF tiene {len(scanned)} páginas escaneadas y el máximo es {MAX_OCR_PAGES}."
-        )
-    with ThreadPoolExecutor(OCR_WORKERS) as executor:
-        transcripts = executor.map(lambda pdf: transcribe(pdf, PDF), scanned.values())
-        for number, text in zip(scanned, transcripts, strict=True):
-            texts[number] = clean(text)
-    return [Page(text, number) for number, text in sorted(texts.items())]
-
-
-def _read_pdf(content: bytes) -> tuple[dict[int, str], dict[int, bytes]]:
+def _read_pdf(content: bytes) -> Reading:
     """Separa el texto de cada página y, de las que no tienen, un PDF de esa sola página."""
-    texts: dict[int, str] = {}
-    scanned: dict[int, bytes] = {}
+    pages: list[Page] = []
+    scans: dict[int | None, bytes] = {}
+    scanned = 0
     try:
         reader = PdfReader(BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(""):
             raise ExtractionError("El PDF está protegido con contraseña.")
         for number, page in enumerate(reader.pages, start=1):
             if text := clean(page.extract_text()):
-                texts[number] = text
+                pages.append(Page(text, number))
                 continue
             contents = page.get_contents()
             if contents is None or not contents.get_data().strip():
                 continue  # Página en blanco.
+            scanned += 1
+            if scanned > MAX_OCR_PAGES:
+                continue  # Ya no se va a leer: solo se cuentan, para decir cuántas son.
             output = BytesIO()
             writer = PdfWriter()
             writer.add_page(page)
             writer.write(output)
-            scanned[number] = output.getvalue()
+            scans[number] = output.getvalue()
+            if sum(map(len, scans.values())) > MAX_OCR_BYTES:
+                raise ExtractionError("Las páginas escaneadas del PDF son demasiado pesadas.")
     except ExtractionError:
         raise
     except Exception as error:  # pypdf lanza muchos tipos distintos con PDFs dañados.
         logger.warning("No se pudo leer un PDF", exc_info=True)
         raise ExtractionError("No se pudo leer el PDF. Puede estar dañado.") from error
-    return texts, scanned
+    if scanned > MAX_OCR_PAGES:
+        raise ExtractionError(
+            f"El PDF tiene {scanned} páginas escaneadas y el máximo es {MAX_OCR_PAGES}."
+        )
+    _check_length(pages)
+    return Reading(pages, scans)
 
 
 def _prepare_image(content: bytes, mime_type: str) -> bytes:
@@ -167,7 +199,8 @@ def _prepare_image(content: bytes, mime_type: str) -> bytes:
             # Se revisa antes de decodificar, para no agotar la memoria.
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise ExtractionError("La imagen tiene demasiada resolución.")
-            image = ImageOps.exif_transpose(image).convert("RGBA")
+            ImageOps.exif_transpose(image, in_place=True)
+            image = image.convert("RGBA")
             image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
             # Fondo blanco: si no, el texto negro sobre transparente se pierde.
             canvas = Image.new("RGB", image.size, "white")

@@ -185,7 +185,7 @@ class FakeSupabase:
         self.auth = SimpleNamespace(get_user=self._get_user)
         self.storage = SimpleNamespace(
             from_=lambda _bucket: SimpleNamespace(
-                upload=self._upload, remove=self._remove
+                upload=self._upload, remove=self._remove, download=self.files.__getitem__
             )
         )
 
@@ -199,8 +199,12 @@ class FakeSupabase:
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         if name == "create_company":
             row = make_member(str(uuid4()), params["p_user_id"], params["p_name"])
-            self.tables["company_members"].append(row)
-            data = [row["companies"]]
+            members = self.tables["company_members"]
+            owned = [m for m in members if (m["user_id"], m["role"]) == (row["user_id"], "admin")]
+            data = []
+            if len(owned) < 5:
+                members.append(row)
+                data = [row["companies"]]
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         if name == "list_company_people":
             data = [

@@ -1,8 +1,10 @@
 import logging
+from collections import defaultdict
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from supabase import Client
@@ -12,18 +14,24 @@ from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
 from app.extraction import EXTENSIONS, detect_type, extract_pages, rejection_reason
 from app.folders import visible_folders
+from app.limits import FILE_TOO_LARGE, MAX_FILE_BYTES, SlowRequest
 from app.pages import ExtractionError
+from app.sandbox import read_isolated
 from app.usage import quota, refund
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos"])
 
 BUCKET = "documents"
-MAX_FILE_BYTES = 20 * 1024 * 1024
 INSERT_BATCH = 500
 COLUMNS = (
     "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, folder_id"
 )
+# Cuántos se procesan a la vez; el resto espera. Es un cupo aparte del que usan los pedidos,
+# para que subir muchos documentos juntos no deje a los demás sin respuesta.
+_processing = CapacityLimiter(3)
+# Ninguna empresa usa todo el cupo: si no, la que sube cien documentos hace esperar a las demás.
+_processing_by_company = defaultdict(lambda: CapacityLimiter(2))
 
 
 class Document(BaseModel):
@@ -42,7 +50,7 @@ class DocumentMove(BaseModel):
     folder_id: UUID | None
 
 
-@router.post("", status_code=202, response_model=Document)
+@router.post("", status_code=202, response_model=Document, dependencies=[SlowRequest])
 def upload_document(
     file: UploadFile,
     membership: MembershipDep,
@@ -60,7 +68,7 @@ def upload_document(
     if not content:
         raise HTTPException(422, "El archivo está vacío")
     if len(content) > MAX_FILE_BYTES:
-        raise HTTPException(413, "El archivo supera el máximo de 20 MB")
+        raise HTTPException(413, FILE_TOO_LARGE)
     mime_type = detect_type(filename, content)
     if mime_type is None:
         raise HTTPException(415, rejection_reason(filename, content))
@@ -95,9 +103,7 @@ def upload_document(
             supabase.table("documents").delete().eq("id", document_id).execute()
             raise HTTPException(502, "No se pudo guardar el archivo") from error
 
-    background_tasks.add_task(
-        process_document, supabase, ai, document, content
-    )
+    background_tasks.add_task(_process_in_turn, supabase, ai, document)
     return _for_user(document, membership)
 
 
@@ -199,22 +205,36 @@ def _for_user(document: dict, membership: Membership) -> dict:
     return document | {"can_delete": _can_delete(document, membership)}
 
 
-def process_document(
-    supabase: Client, ai: GeminiAI, document: dict, content: bytes
-) -> None:
+async def _process_in_turn(supabase: Client, ai: GeminiAI, document: dict) -> None:
+    async with _processing_by_company[document["company_id"]]:
+        await to_thread.run_sync(process_document, supabase, ai, document, limiter=_processing)
+
+
+def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
     """Guarda los fragmentos con su embedding. Siempre intenta dejar un estado final."""
     document_id = document["id"]
 
-    def set_status(status: str, error_message: str | None = None) -> None:
-        supabase.table("documents").update(
-            {"status": status, "error_message": error_message}
-        ).eq("id", document_id).execute()
+    def set_status(status: str, error_message: str | None = None) -> bool:
+        """Dice si el documento sigue existiendo: lo pueden borrar en cualquier momento."""
+        updated = (
+            supabase.table("documents")
+            .update({"status": status, "error_message": error_message})
+            .eq("id", document_id)
+            .execute()
+            .data
+        )
+        return bool(updated)
 
     try:
-        set_status("processing")
+        if not set_status("processing"):
+            return
+        # Se vuelve a bajar en vez de guardarlo en memoria mientras espera su turno.
+        content = supabase.storage.from_(BUCKET).download(document["storage_path"])
         chunks = [
             (page.number, chunk)
-            for page in extract_pages(content, document["mime_type"], ai.transcribe)
+            for page in extract_pages(
+                content, document["mime_type"], ai.transcribe, read_isolated
+            )
             for chunk in split_page(page)
         ]
         embeddings = ai.embed_documents(
@@ -242,10 +262,13 @@ def process_document(
         set_status("failed", str(error))
     except AIError as error:
         set_status("failed", str(error))
-        refund(supabase, document["company_id"], "documents")
+        if not error.counts:
+            refund(supabase, document["company_id"], "documents")
     except Exception:
         logger.exception("Falló el procesamiento del documento %s", document_id)
         # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
-        set_status("failed", "Error interno al procesar el documento.")
+        exists = set_status("failed", "Error interno al procesar el documento.")
         supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
-        refund(supabase, document["company_id"], "documents")
+        # Si lo borraron a mitad de camino cuenta igual: la IA ya lo había leído.
+        if exists:
+            refund(supabase, document["company_id"], "documents")

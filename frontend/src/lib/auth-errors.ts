@@ -1,9 +1,11 @@
+import { PASSWORD_HELP } from "./password";
+
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "El correo o la contraseña no coinciden.",
   email_not_confirmed: "Falta confirmar tu correo. Buscá el enlace que te mandamos.",
   user_already_exists: "Ya hay una cuenta con ese correo. Ingresá con tu contraseña.",
   email_exists: "Ya hay una cuenta con ese correo. Ingresá con tu contraseña.",
-  weak_password: "Esa contraseña es muy débil. Probá con una más larga.",
+  weak_password: `Esa contraseña es muy débil. ${PASSWORD_HELP}`,
   same_password: "Esa ya es tu contraseña. Elegí una distinta.",
   email_address_invalid: "Ese correo no es válido. Revisá que esté bien escrito.",
   signup_disabled: "El registro está cerrado por ahora.",

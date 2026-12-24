@@ -3,8 +3,10 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app import documents
 from app.ai import get_ai
 from app.db import get_supabase
+from app.extraction import read_file
 from app.main import app
 from tests.helpers import FakeAI, FakeSupabase
 
@@ -30,7 +32,11 @@ def ai() -> FakeAI:
 
 
 @pytest.fixture
-def client(db: FakeSupabase, ai: FakeAI) -> Iterator[TestClient]:
+def client(
+    db: FakeSupabase, ai: FakeAI, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    # Abrir un proceso por documento es lento: eso se prueba en test_sandbox.py.
+    monkeypatch.setattr(documents, "read_isolated", read_file)
     app.dependency_overrides[get_supabase] = lambda: db
     app.dependency_overrides[get_ai] = lambda: ai
     yield TestClient(app)

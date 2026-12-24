@@ -1,3 +1,6 @@
+import time
+
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -108,6 +111,24 @@ def test_ai_failure_marks_document_as_failed(
     document = db.tables["documents"][0]
     assert (document["status"], document["error_message"]) == ("failed", "IA saturada")
     assert db.tables["document_chunks"] == []
+
+
+def test_one_company_does_not_make_the_others_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+
+    def slow(_supabase, _ai, document: dict) -> None:
+        started.append(document["company_id"])
+        time.sleep(0.2)
+
+    async def upload_many() -> None:
+        async with anyio.create_task_group() as tasks:
+            for company in [COMPANY_A] * 6 + [COMPANY_B]:
+                tasks.start_soon(documents._process_in_turn, None, None, {"company_id": company})
+
+    monkeypatch.setattr(documents, "process_document", slow)
+    anyio.run(upload_many)
+    assert COMPANY_B in started[:3]
+    assert len(started) == 7
 
 
 def test_delete_removes_file_and_document(client: TestClient, db: FakeSupabase) -> None:

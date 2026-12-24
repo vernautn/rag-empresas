@@ -16,6 +16,7 @@ from app.files import (
     WordPreview,
 )
 from app.folders import visible_folders
+from app.limits import SlowRequest
 from app.pdf import render_pdf
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
@@ -103,7 +104,11 @@ def get_exchanges(
     ]
 
 
-@router.get("/{conversation_id}/files/{exchange_id}", response_class=Response)
+@router.get(
+    "/{conversation_id}/files/{exchange_id}",
+    response_class=Response,
+    dependencies=[SlowRequest],
+)
 def download_file(
     conversation_id: UUID,
     exchange_id: ExchangeId,

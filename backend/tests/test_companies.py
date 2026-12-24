@@ -18,6 +18,16 @@ def test_creator_can_use_the_new_company(client: TestClient) -> None:
     assert client.get(url, headers=AUTH_B).status_code == 404
 
 
+def test_each_person_can_create_a_few_companies(client: TestClient) -> None:
+    """El límite de uso es por empresa: sin tope, alcanzaba con crear otra para seguir gratis."""
+    codes = [
+        client.post("/companies", json={"name": f"E{i}"}, headers=AUTH_A).status_code
+        for i in range(6)
+    ]
+    assert codes == [201] * 4 + [409] * 2  # Ya tenía una.
+    assert client.post("/companies", json={"name": "Otra"}, headers=AUTH_B).status_code == 201
+
+
 def test_companies_require_a_session(client: TestClient) -> None:
     assert client.get("/companies").status_code == 401
     assert client.post("/companies", json={"name": "X"}).status_code == 401

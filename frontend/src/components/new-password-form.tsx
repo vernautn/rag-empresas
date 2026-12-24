@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { authMessage } from "@/lib/auth-errors";
+import { newPasswordRules, PASSWORD_HELP } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
 import { CardScreen } from "./card-screen";
 
@@ -42,13 +43,13 @@ export function NewPasswordForm({ email, onDone }: { email: string; onDone: () =
           type="password"
           required
           autoFocus
-          minLength={8}
+          {...newPasswordRules}
           autoComplete="new-password"
           aria-describedby="password-help"
           className="field mt-1.5"
         />
         <p id="password-help" className="mt-1.5 text-sm text-faded">
-          Al menos 8 caracteres.
+          {PASSWORD_HELP}
         </p>
         {error && (
           <p role="alert" className="mt-4 text-fault">

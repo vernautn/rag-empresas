@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { authMessage } from "@/lib/auth-errors";
+import { newPasswordRules, PASSWORD_HELP } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./logo";
 
@@ -134,7 +135,7 @@ export function AuthForm({ linkError }: { linkError?: string }) {
                   name="password"
                   type="password"
                   required
-                  minLength={mode === "signup" ? 8 : undefined}
+                  {...(mode === "signup" && newPasswordRules)}
                   autoComplete={mode === "signup" ? "new-password" : "current-password"}
                   aria-describedby={mode === "signup" ? "password-help" : undefined}
                   className="field mt-1.5"
@@ -143,7 +144,7 @@ export function AuthForm({ linkError }: { linkError?: string }) {
             )}
             {mode === "signup" && (
               <p id="password-help" className="mt-1.5 text-sm text-faded">
-                Al menos 8 caracteres.
+                {PASSWORD_HELP}
               </p>
             )}
             {error && (

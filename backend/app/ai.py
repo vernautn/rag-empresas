@@ -110,11 +110,16 @@ Transcribí todo el texto de este documento, en su idioma original y en orden de
 
 
 class AIError(Exception):
-    """Falló el proveedor de IA. El mensaje se le puede mostrar al usuario."""
+    """Falló el proveedor de IA. El mensaje se le puede mostrar al usuario.
 
-    def __init__(self, message: str, *, temporary: bool = False) -> None:
+    `counts`: falló por lo que se pidió, así que se descuenta del límite igual. Si no, repitiendo
+    algo que siempre falla se podría usar la IA sin límite.
+    """
+
+    def __init__(self, message: str, *, temporary: bool = False, counts: bool = False) -> None:
         super().__init__(message)
         self.temporary = temporary
+        self.counts = counts
 
 
 class Answer(BaseModel):
@@ -156,7 +161,7 @@ class GeminiAI:
         try:
             return Answer.model_validate_json(response.text or "")
         except ValidationError as error:
-            raise AIError("La IA no devolvió una respuesta válida.") from error
+            raise AIError("La IA no devolvió una respuesta válida.", counts=True) from error
 
     def build_file(
         self, request: str, fragments: Sequence[dict], file_format: FileFormat
@@ -179,9 +184,10 @@ class GeminiAI:
             if candidates and candidates[0].finish_reason == types.FinishReason.MAX_TOKENS:
                 raise AIError(
                     "El archivo es demasiado largo para armarlo de una vez. Pedí una parte, por"
-                    " ejemplo un período o un solo documento."
+                    " ejemplo un período o un solo documento.",
+                    counts=True,
                 ) from error
-            raise AIError("La IA no pudo armar el archivo.") from error
+            raise AIError("La IA no pudo armar el archivo.", counts=True) from error
 
     def complete_question(self, question: str, history: Sequence[dict]) -> str:
         """Pregunta que se entiende sola, para poder buscarla en los documentos."""
@@ -196,7 +202,7 @@ class GeminiAI:
         try:
             completed = CompleteQuestion.model_validate_json(response.text or "").question
         except ValidationError as error:
-            raise AIError("La IA no devolvió una respuesta válida.") from error
+            raise AIError("La IA no devolvió una respuesta válida.", counts=True) from error
         return completed.strip() or question
 
     def transcribe(self, content: bytes, mime_type: str) -> str:
@@ -215,7 +221,7 @@ class GeminiAI:
         try:
             return Transcript.model_validate_json(response.text or "").text
         except ValidationError as error:
-            raise AIError("La IA no pudo leer el texto del documento.") from error
+            raise AIError("La IA no pudo leer el texto del documento.", counts=True) from error
 
     def _embed(self, texts: list[str]) -> list[list[float]]:
         response = self._call(
@@ -259,7 +265,7 @@ class GeminiAI:
                     "La IA está saturada o se alcanzó el límite de uso. Probá en unos minutos.",
                     temporary=True,
                 ) from error
-            raise AIError("La IA rechazó el pedido.") from error
+            raise AIError("La IA rechazó el pedido.", counts=error.code == 400) from error
         except httpx.HTTPError as error:
             logger.warning("Sin conexión con Gemini: %s", type(error).__name__)
             raise AIError("No se pudo conectar con la IA.", temporary=True) from error

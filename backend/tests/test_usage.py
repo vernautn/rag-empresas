@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.ai import AIError
@@ -41,7 +44,7 @@ def test_only_admins_see_the_usage(client: TestClient, db: FakeSupabase) -> None
 
 
 def test_stops_at_the_limit(client: TestClient, db: FakeSupabase, ai: FakeAI) -> None:
-    db.quotas = {"questions": 1, "files": 0, "documents": 1}
+    db.quotas = {"questions": 2, "files": 0, "documents": 1}
     upload(client)
     response = upload(client)
     assert response.status_code == 429
@@ -52,7 +55,7 @@ def test_stops_at_the_limit(client: TestClient, db: FakeSupabase, ai: FakeAI) ->
 
     ai.file = word(source=1)
     assert "0 archivos armados" in ask(client).json()["detail"]
-    ai.file = None  # El archivo que no se pudo armar tampoco gastó la pregunta.
+    ai.file = None  # Pedir ese archivo contó como pregunta: la IA tuvo que leerla.
     assert ask(client).status_code == 200
     ai.answered = ""
     assert ask(client).status_code == 429
@@ -70,6 +73,51 @@ def test_failures_do_not_count(client: TestClient, db: FakeSupabase, ai: FakeAI)
     ai.file = word(source=99)  # Sin datos, no hay archivo.
     assert ask(client).json()["file"] is None
     assert db.used == {"questions": 1, "files": 0, "documents": 1}
+
+
+def test_failures_caused_by_the_request_count(
+    client: TestClient, db: FakeSupabase, ai: FakeAI
+) -> None:
+    """Si no, repitiendo algo que siempre falla se usaría la IA sin límite."""
+    upload(client)
+    ai.error = AIError("Demasiado largo", counts=True)
+    assert ask(client).status_code == 502
+    upload(client)
+    assert db.used == {"questions": 1, "files": 0, "documents": 2}
+
+
+@pytest.mark.parametrize("moment", ["waiting", "reading"])
+def test_deleting_a_document_halfway_counts(
+    client: TestClient, db: FakeSupabase, ai: FakeAI, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    embedded = []
+
+    def delete_and_embed(_title: str, texts: list[str]) -> list:
+        embedded.append(texts)
+        db.tables["documents"].clear()
+        raise RuntimeError("ya no existe")
+
+    monkeypatch.setattr(ai, "embed_documents", delete_and_embed)
+    if moment == "waiting":
+        store = db._upload
+
+        def upload_and_delete(*args) -> None:
+            store(*args)
+            db.tables["documents"].clear()
+
+        db.storage.from_ = lambda _bucket: SimpleNamespace(upload=upload_and_delete)
+    assert upload(client).status_code == 202
+    assert db.used["documents"] == 1
+    assert len(embedded) == (moment == "reading")  # Borrado antes de su turno, no se lee.
+
+
+def test_deleting_the_chat_halfway_counts(
+    client: TestClient, db: FakeSupabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(db, "_save_exchange", lambda _params: [])
+    response = ask(client)
+    assert (response.status_code, "se borró" in response.json()["detail"]) == (404, True)
+    assert db.used["questions"] == 1
 
 
 def test_rejected_files_do_not_count(client: TestClient, db: FakeSupabase) -> None:

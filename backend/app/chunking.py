@@ -4,6 +4,7 @@ from app.pages import Page
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
+MAX_REPEATED_HEAD = 2000
 SEPARATORS = ("\n\n", "\n", ". ", " ")
 
 # Así empieza cada fragmento de una tabla: ver `Page.head`.
@@ -16,16 +17,20 @@ def split_page(page: Page) -> list[str]:
 
 def _split_table(page: Page) -> list[str]:
     """Corta entre filas y repite el encabezado, para que cada fragmento se entienda solo."""
-    room = max(CHUNK_SIZE - len(page.head), CHUNK_SIZE // 2)
+    head, text = page.head, page.text
+    if len(head) > MAX_REPEATED_HEAD:
+        # Repetirlo entero multiplicaría el tamaño del documento: va completo una sola vez.
+        head, text = head[:MAX_REPEATED_HEAD], f"{head}\n{text}"
+    room = max(CHUNK_SIZE - len(head), CHUNK_SIZE // 2)
     groups: list[str] = []
-    for row in page.text.split("\n"):
+    for row in text.split("\n"):
         # Una fila más larga que un fragmento se parte, sin repetir texto.
         for piece in split_text(row, room, overlap=0):
             if groups and len(groups[-1]) + len(piece) < room:
                 groups[-1] += f"\n{piece}"
             else:
                 groups.append(piece)
-    return [f"{page.head}\n{group}" for group in groups]
+    return [f"{head}\n{group}" for group in groups]
 
 
 def split_text(
