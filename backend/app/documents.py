@@ -1,6 +1,8 @@
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -233,6 +235,20 @@ async def _process_in_turn(supabase: Client, ai: GeminiAI, document: dict) -> No
 def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
     """Guarda los fragmentos con su embedding. Siempre intenta dejar un estado final."""
     document_id = document["id"]
+    ai_answered = False
+
+    def ask_ai[T](method: Callable[..., T], *arguments: object) -> T:
+        """Anota si la IA contestó algo: entonces el documento cuenta, falle lo que falle después."""
+        nonlocal ai_answered
+        try:
+            result = method(*arguments)
+        except AIError as error:
+            # Acá y no al final: se leen varias páginas a la vez, y sale el error de una sola.
+            if error.counts:
+                ai_answered = True
+            raise
+        ai_answered = True
+        return result
 
     def set_status(status: str, error_message: str | None = None) -> bool:
         """Dice si lo cambió. No puede si lo borraron, ni si ya es fallido: otro servidor arrancó
@@ -251,6 +267,14 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
     def exists() -> bool:
         return bool(supabase.table("documents").select("id").eq("id", document_id).execute().data)
 
+    def fail(message: str) -> None:
+        """Si la IA no contestó nada, además devuelve el cupo."""
+        changed = set_status("failed", message)
+        # Si no lo cambió y sigue estando, otro servidor ya devolvió su cupo. Si además lo borraron,
+        # no se distingue y se devuelve uno de más: tienen que coincidir dos servidores.
+        if not ai_answered and (changed or not exists()):
+            refund(supabase, document["company_id"], "documents")
+
     def delete_chunks() -> None:
         supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
 
@@ -262,12 +286,12 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
         chunks = [
             (page.number, chunk)
             for page in extract_pages(
-                content, document["mime_type"], ai.transcribe, read_isolated
+                content, document["mime_type"], partial(ask_ai, ai.transcribe), read_isolated
             )
             for chunk in split_page(page)
         ]
-        embeddings = ai.embed_documents(
-            document["filename"], [chunk for _, chunk in chunks]
+        embeddings = ask_ai(
+            ai.embed_documents, document["filename"], [chunk for _, chunk in chunks]
         )
         rows = [
             {
@@ -288,19 +312,12 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             ).execute()
         if not set_status("ready"):
             delete_chunks()
-    except ExtractionError as error:
+    except ExtractionError as error:  # Cuenta igual: falló por el archivo.
         set_status("failed", str(error))
     except AIError as error:
-        changed = set_status("failed", str(error))
-        # Si no lo cambió y sigue estando, otro servidor ya devolvió su cupo. Si además lo borraron,
-        # no se distingue y se devuelve uno de más: tienen que coincidir dos servidores.
-        if not error.counts and (changed or not exists()):
-            refund(supabase, document["company_id"], "documents")
+        fail(str(error))
     except Exception:
         logger.exception("Falló el procesamiento del documento %s", document_id)
         # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
-        changed = set_status("failed", "Error interno al procesar el documento.")
+        fail("Error interno al procesar el documento.")
         delete_chunks()
-        # Si lo borraron a mitad de camino cuenta igual: la IA ya lo había leído.
-        if changed:
-            refund(supabase, document["company_id"], "documents")

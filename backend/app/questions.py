@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
-from supabase import Client
+from supabase import Client, PostgrestAPIError
 
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
@@ -15,6 +15,7 @@ from app.conversations import (
     hidden_exchanges,
     require_conversation,
 )
+from app.db import FOREIGN_KEY_VIOLATION
 from app.file_requests import create_file
 from app.limits import SlowRequest
 from app.usage import quota, refund
@@ -138,13 +139,18 @@ def _answer(
             "id", conversation_id
         ).execute()
     if file:
-        supabase.table("exchange_files").insert(
-            {
-                "exchange_id": exchange_id,
-                "name": file.filename,
-                "content": file.model_dump(mode="json"),
-            }
-        ).execute()
+        try:
+            supabase.table("exchange_files").insert(
+                {
+                    "exchange_id": exchange_id,
+                    "name": file.filename,
+                    "content": file.model_dump(mode="json"),
+                }
+            ).execute()
+        except PostgrestAPIError as error:
+            if error.code == FOREIGN_KEY_VIOLATION:  # Se borró el chat, y con él la respuesta.
+                return None
+            raise
     exchange = {
         "id": exchange_id,
         "conversation_id": conversation_id,

@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import httpx
+import httpx2
 from fastapi import Depends, HTTPException
 from google import genai
 from google.genai import errors, types
@@ -112,8 +113,8 @@ Transcribí todo el texto de este documento, en su idioma original y en orden de
 class AIError(Exception):
     """Falló el proveedor de IA. El mensaje se le puede mostrar al usuario.
 
-    `counts`: falló por lo que se pidió, así que se descuenta del límite igual. Si no, repitiendo
-    algo que siempre falla se podría usar la IA sin límite.
+    `counts`: se descuenta del límite igual, porque falló por lo que se pidió o porque la IA ya había
+    contestado una parte. Si no, repitiendo algo que siempre falla se podría usar la IA sin límite.
     """
 
     def __init__(self, message: str, *, temporary: bool = False, counts: bool = False) -> None:
@@ -145,7 +146,13 @@ class GeminiAI:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), EMBEDDING_BATCH):
             batch = texts[start : start + EMBEDDING_BATCH]
-            vectors += self._embed([f"title: {title} | text: {text}" for text in batch])
+            try:
+                vectors += self._embed(
+                    [f"title: {title} | text: {text}" for text in batch], incomplete_counts=True
+                )
+            except AIError as error:
+                error.counts |= start > 0  # Las tandas anteriores ya las contestó.
+                raise
         return vectors
 
     def embed_query(self, question: str) -> list[float]:
@@ -223,7 +230,10 @@ class GeminiAI:
         except ValidationError as error:
             raise AIError("La IA no pudo leer el texto del documento.", counts=True) from error
 
-    def _embed(self, texts: list[str]) -> list[list[float]]:
+    def _embed(
+        self, texts: list[str], *, incomplete_counts: bool = False
+    ) -> list[list[float]]:
+        """Si contesta incompleto, un documento cuenta y una pregunta no: sigue sin respuesta."""
         response = self._call(
             self._client.models.embed_content,
             model=EMBEDDING_MODEL,
@@ -237,7 +247,7 @@ class GeminiAI:
         if len(vectors) != len(texts) or any(
             len(vector) != EMBEDDING_DIMENSIONS for vector in vectors
         ):
-            raise AIError("La IA devolvió embeddings incompletos.")
+            raise AIError("La IA devolvió embeddings incompletos.", counts=incomplete_counts)
         return vectors
 
     @staticmethod
@@ -266,7 +276,7 @@ class GeminiAI:
                     temporary=True,
                 ) from error
             raise AIError("La IA rechazó el pedido.", counts=error.code == 400) from error
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx2.HTTPError) as error:  # Gemini usa la segunda.
             logger.warning("Sin conexión con Gemini: %s", type(error).__name__)
             raise AIError("No se pudo conectar con la IA.", temporary=True) from error
 

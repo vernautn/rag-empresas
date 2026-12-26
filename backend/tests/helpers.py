@@ -127,8 +127,11 @@ class FakeQuery:
                 company = {"name": "Empresa"}
                 new = [{"id": str(uuid4()), "companies": company} | row for row in new]
             if self.name == "exchange_files":
+                saved = {e["id"]: e for e in self.db.tables["conversation_exchanges"]}
                 for row in new:
-                    exchange = self.db.tables["conversation_exchanges"][row["exchange_id"] - 1]
+                    if row["exchange_id"] not in saved:
+                        raise PostgrestAPIError({"code": "23503", "message": "sin respuesta"})
+                    exchange = saved[row["exchange_id"]]
                     exchange["exchange_files"] = {"name": row["name"]}
                     row["conversation_exchanges"] = exchange
                     key = "conversation_exchanges.conversation_id"

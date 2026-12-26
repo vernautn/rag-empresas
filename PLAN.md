@@ -47,10 +47,13 @@ Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apag
 
 ## Cómo se trabaja
 
-1. **`programador`** hace una tarea, con sus tests. Sin commits.
-2. **`revisor`** corre todo y la prueba en el navegador; **`seguridad`** intenta romperla. Cada uno responde APROBADO o RECHAZADO, con pruebas.
-3. Si alguno rechaza, vuelve a `programador` con el informe. Después de tres vueltas sin aprobar, se te consulta.
-4. Con las dos aprobaciones, la sesión principal revisa el cambio, marca la tarea en este archivo, hace el commit y lo sube a la rama.
+Desde el 26/12/2026, a pedido tuyo, sin subagentes. La sesión principal hace una tarea por vez:
+
+1. La programa, con sus tests.
+2. Corre todo, la prueba en el navegador si cambia algo que se ve, y busca cómo romperla: datos de otra empresa, carpetas privadas, permisos y claves.
+3. Marca la tarea en este archivo, hace el commit, lo sube a la rama y comprueba que GitHub dé verde.
+
+Hasta T0.6, cada tarea la hizo `programador` y la aprobaron `revisor` y `seguridad` (`.claude/agents/`). Siguen ahí por si los querés volver a usar.
 
 ### Reglas para todas las tareas
 
@@ -66,7 +69,7 @@ Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apag
 
 ### Terminado quiere decir
 
-Pasan los tests del backend, los de integración contra la base de prueba, los de punta a punta, los tipos, el lint y la compilación; se cumple cada criterio de la tarea; `revisor` y `seguridad` aprobaron; y el README cuenta lo nuevo.
+Pasan los tests del backend, los de integración contra la base de prueba, los de punta a punta, los tipos, el lint y la compilación; se cumple cada criterio de la tarea; se buscó cómo romperla; y el README cuenta lo nuevo.
 
 ## Lo que encontré en el código
 
@@ -131,7 +134,7 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
   - Apareció al revisar T0.2: quien pierde una carpeta privada ya no ve sus documentos, pero en sus chats quedan las respuestas y los archivos armados con ellos, y ese texto se le vuelve a mandar a la IA.
   - Criterios: si alguna fuente guardada está en una carpeta que la persona no ve, no se le muestra la respuesta, no se baja ni se previsualiza el archivo y no se le manda ese texto a la IA. Si recupera el acceso, vuelve a verlos.
   - Es parcial: hoy solo se guardan las fuentes citadas, y se pierden si se borra el documento. T2.3 lo completa.
-- [ ] **T0.7 Que cuente lo que la IA ya leyó**
+- [x] **T0.7 Que cuente lo que la IA ya leyó**
   - Apareció al revisar T0.5: si la IA lee varias páginas de un documento y falla en la última, hoy no se descuenta nada del límite, aunque ya trabajó. Repetirlo gasta IA sin que se note.
   - Criterios: el documento cuenta si la IA contestó al menos un pedido para leerlo. Si no contestó ninguno, se sigue devolviendo.
   - Lo mismo con las preguntas: si el chat se borra entre que se guarda la respuesta y su archivo, hoy da un error 500 y devuelve la pregunta, aunque la IA ya la contestó. Tiene que contar y avisar que el chat se borró.

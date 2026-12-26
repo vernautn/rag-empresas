@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.168",
     "google-genai>=3.12,<4",
     "httpx",
+    "httpx2",
     "openpyxl>=3.1,<4",
     "pillow>=13,<14",
     "pydantic-settings>=2,<3",

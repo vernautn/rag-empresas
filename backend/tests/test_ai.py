@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from google.genai import errors
@@ -59,6 +60,9 @@ def test_rejects_incomplete_embeddings() -> None:
         (errors.ServerError(503, {}), True),
         (errors.ClientError(400, {}), False),
         (httpx.ConnectError("sin red"), True),
+        # Con esta se conecta la librería de Gemini, y sus errores no son los de httpx.
+        (httpx2.ConnectError("sin red"), True),
+        (httpx2.ReadTimeout("venció"), True),
     ],
 )
 def test_translates_provider_errors(error: Exception, temporary: bool) -> None:

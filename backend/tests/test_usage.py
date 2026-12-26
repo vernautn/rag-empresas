@@ -91,11 +91,13 @@ def test_deleting_a_document_halfway_counts(
     client: TestClient, db: FakeSupabase, ai: FakeAI, monkeypatch: pytest.MonkeyPatch, moment: str
 ) -> None:
     embedded = []
+    embed = ai.embed_documents
 
-    def delete_and_embed(_title: str, texts: list[str]) -> list:
+    def delete_and_embed(title: str, texts: list[str]) -> list:
         embedded.append(texts)
         db.tables["documents"].clear()
-        raise RuntimeError("ya no existe")
+        db.failures.add(("document_chunks", "insert"))  # Son de un documento que ya no existe.
+        return embed(title, texts)
 
     monkeypatch.setattr(ai, "embed_documents", delete_and_embed)
     if moment == "waiting":
@@ -143,6 +145,27 @@ def test_deleting_the_chat_halfway_counts(
     response = ask(client)
     assert (response.status_code, "se borró" in response.json()["detail"]) == (404, True)
     assert db.used["questions"] == 1
+
+
+def test_deleting_the_chat_before_its_file_is_saved_counts(
+    client: TestClient, db: FakeSupabase, ai: FakeAI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload(client)
+    ai.file = word(source=1)
+    save = db._save_exchange
+
+    def save_and_delete(params: dict) -> list[dict]:
+        saved = save(params)
+        db.tables["conversation_exchanges"].clear()
+        return saved
+
+    monkeypatch.setattr(db, "_save_exchange", save_and_delete)
+    response = ask(client)
+    assert (response.status_code, response.json()) == (
+        404,
+        {"detail": "Este chat se borró mientras se respondía la pregunta"},
+    )
+    assert db.used == {"questions": 1, "files": 1, "documents": 1}
 
 
 def test_rejected_files_do_not_count(client: TestClient, db: FakeSupabase) -> None:

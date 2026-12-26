@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { API } from "./environment";
 import { ask, goTo, logIn, openSource, upload } from "./steps";
 import { expect, test } from "./world";
@@ -135,13 +135,8 @@ test("una lectura del chat que llega tarde no destapa lo que ya se ocultó", asy
   const reopen = () => page.getByRole("button", { name: ABOUT_PRICE, exact: true }).click();
 
   // La primera lectura sale cuando todavía se podía ver; la segunda, cuando ya no.
-  await page.route(CHAT, async (route) => {
-    const response = await route.fetch();
-    const [exchange] = await response.json();
-    const hidden = { ...exchange, answer: "", sources: [], file: null, hidden: true };
-    await route.fulfill({ response, json: [hidden] });
-  });
-  const late = await holdChat(page); // La última que se agrega es la que atiende primero.
+  await page.route(CHAT, async (route) => route.fulfill(await withoutAccess(route)));
+  const late = await hold(page, CHAT); // La última que se agrega es la que atiende primero.
   await reopen();
   await late.taken;
   await reopen();
@@ -149,6 +144,48 @@ test("una lectura del chat que llega tarde no destapa lo que ya se ocultó", asy
 
   await late.release();
   await expect(answer).toHaveText(`${ABOUT_PRICE}${NOTICE}`);
+});
+
+test("si la última lectura del chat falla, vale la anterior que ya lo ocultó", async ({
+  page,
+  world,
+}) => {
+  await logIn(page, await world.office(), world.password);
+  const answer = await ask(page, ABOUT_PRICE);
+  await expect(answer).toContainText("Tornillo | 125");
+  const reopen = () => page.getByRole("button", { name: ABOUT_PRICE, exact: true }).click();
+
+  await page.route(CHAT, (route) => route.abort());
+  const previous = await hold(page, CHAT, withoutAccess);
+  await reopen();
+  await previous.taken;
+  const failed = page.waitForEvent("requestfailed");
+  await reopen();
+  await failed;
+
+  await previous.release();
+  await expect(answer).toHaveText(`${ABOUT_PRICE}${NOTICE}`);
+});
+
+test("una respuesta de antes de perder el acceso, que llega tarde, también se oculta", async ({
+  page,
+  world,
+}) => {
+  await logIn(page, await world.office(), world.password);
+  const first = await ask(page, ABOUT_PRICE);
+  const question = "¿Y cuánto cuesta la tuerca?";
+
+  const late = await hold(page, /\/questions$/);
+  await page.getByRole("textbox", { name: "Tu pregunta" }).fill(question);
+  await page.getByRole("button", { name: "Enviar pregunta" }).click();
+  await late.taken; // La contestó cuando todavía se podía ver.
+  await page.route(CHAT, async (route) => route.fulfill(await withoutAccess(route)));
+  await page.getByRole("button", { name: ABOUT_PRICE, exact: true }).click();
+  await expect(first).toHaveText(`${ABOUT_PRICE}${NOTICE}`);
+
+  await late.release();
+  const second = page.getByRole("article").filter({ hasText: question });
+  await expect(second).toHaveText(`${question}${NOTICE}`);
 });
 
 test("un archivo que falló no tapa al que se abrió después", async ({ page, world }) => {
@@ -159,7 +196,7 @@ test("un archivo que falló no tapa al que se abrió después", async ({ page, w
     answer.getByRole("button", { name: "Archivo simulado" }).click();
 
   await page.route(/\/preview$/, (route) => route.abort(), { times: 1 });
-  const chat = await holdChat(page);
+  const chat = await hold(page, CHAT);
   await open(broken);
   await chat.taken; // Falló, y está volviendo a leer el chat.
   await open(good);
@@ -172,20 +209,30 @@ test("un archivo que falló no tapa al que se abrió después", async ({ page, w
 
 const CHAT = /\/conversations\/[^/]+$/;
 
-/** Retiene la próxima lectura de un chat, con lo que el servidor contestó en ese momento. */
-async function holdChat(page: Page) {
+const asItIs = async (route: Route) => ({ response: await route.fetch() });
+
+/** Lo que contestaría el servidor si esa persona ya no pudiera ver nada de lo que usó el chat. */
+async function withoutAccess(route: Route) {
+  const response = await route.fetch();
+  const hidden = { answer: "", sources: [], file: null, hidden: true };
+  const exchanges: object[] = await response.json();
+  return { response, json: exchanges.map((exchange) => ({ ...exchange, ...hidden })) };
+}
+
+/** Retiene el próximo pedido a esa dirección, con lo que el servidor contestó en ese momento. */
+async function hold(page: Page, url: RegExp, answer: typeof withoutAccess | typeof asItIs = asItIs) {
   const taken = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
   const delivered = Promise.withResolvers<void>();
   let holding = false;
   // Sin `times`: al gastarse la última ruta, Playwright suelta las que todavía están retenidas.
-  await page.route(CHAT, async (route) => {
+  await page.route(url, async (route) => {
     if (holding) return route.fallback();
     holding = true;
-    const response = await route.fetch();
+    const answered = await answer(route);
     taken.resolve();
     await held.promise;
-    await route.fulfill({ response });
+    await route.fulfill(answered);
     await (await route.request().response())?.finished();
     delivered.resolve();
   });

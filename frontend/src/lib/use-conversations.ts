@@ -34,8 +34,8 @@ export function useConversations(companyId: string) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listError, setListError] = useState<string>();
   const nextKey = useRef(0);
-  /** La última lectura que se pidió de cada conversación. */
-  const lastRead = useRef<Record<string, number>>({});
+  /** La lectura más nueva que se aplicó en cada conversación. */
+  const lastApplied = useRef<Record<string, number>>({});
 
   const change = (key: string, update: (conversation: Conversation) => Conversation) =>
     setConversations((all) => all.map((item) => (item.key === key ? update(item) : item)));
@@ -73,15 +73,13 @@ export function useConversations(companyId: string) {
     const id = conversations.find((item) => item.key === key)?.id;
     if (!id) return;
     const read = nextKey.current++;
-    lastRead.current[key] = read;
-    // Una vieja que llega tarde volvería a mostrar lo que la última ya ocultó.
-    const finish = (update: (conversation: Conversation) => Conversation) => {
-      if (lastRead.current[key] === read) change(key, update);
-    };
     change(key, (item) => ({ ...item, loadError: undefined }));
     try {
       const saved = await getExchanges(companyId, id);
-      finish((item) => ({
+      // Una vieja que llega tarde volvería a mostrar lo que otra más nueva ya ocultó.
+      if (lastApplied.current[key] > read) return;
+      lastApplied.current[key] = read;
+      change(key, (item) => ({
         ...item,
         exchanges: item.exchanges
           ? updateHidden(item.exchanges, saved)
@@ -93,7 +91,7 @@ export function useConversations(companyId: string) {
             })),
       }));
     } catch (cause) {
-      finish((item) => ({ ...item, loadError: errorMessage(cause) }));
+      change(key, (item) => ({ ...item, loadError: errorMessage(cause) }));
     }
   }
 
@@ -119,12 +117,17 @@ export function useConversations(companyId: string) {
           other.key === exchange.key ? { ...other, ...result } : other,
         ),
       }));
-    askQuestion(companyId, question, current?.id, documentIds).then(
-      (saved) => finish({ id: saved.id, answer: toAnswer(saved) }, saved.conversation_id),
-      (cause) => finish({ error: errorMessage(cause) }),
-    );
     // La IA ya no tiene en cuenta lo que se ocultó: que en pantalla tampoco siga.
     if (current) void load(current.key);
+    const asked = nextKey.current++;
+    askQuestion(companyId, question, current?.id, documentIds).then(
+      (saved) => {
+        finish({ id: saved.id, answer: toAnswer(saved) }, saved.conversation_id);
+        // El chat se volvió a leer mientras tanto: esta puede ser de antes de perder el acceso.
+        if (lastApplied.current[conversationKey] > asked) void load(conversationKey);
+      },
+      (cause) => finish({ error: errorMessage(cause) }),
+    );
     return conversationKey;
   }
 
