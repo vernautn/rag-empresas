@@ -7,17 +7,18 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
 from dotenv import dotenv_values
 
 from app import config
+from app.config import NO_GEMINI_KEY
 from app.db import get_supabase
 from scripts.sample_data import load
 
 ROOT = config.BACKEND.parent
-NO_GEMINI_KEY = "falta-la-clave-de-pruebas"
 
 
 def main(arguments: list[str] | None = None) -> None:
@@ -52,8 +53,9 @@ def require_this_computer() -> None:
     if url and not config.is_local(url):
         sys.exit("En backend/.env.pruebas, SUPABASE_URL es de otra computadora. No se tocó nada.")
     host = run("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", quiet=True)
-    # El punto es esta computadora: en su lugar puede ir la dirección de otra.
-    if not host.startswith(("npipe:////./pipe/", "unix://")):
+    # El punto es esta computadora: en su lugar puede ir la dirección de otra. Y con barras en el
+    # nombre, Windows también puede terminar en otra.
+    if not re.fullmatch(r"npipe:////\./pipe/[\w.-]+|unix://.+", host):
         sys.exit("Docker está usando otra computadora. No se tocó nada.")
 
 

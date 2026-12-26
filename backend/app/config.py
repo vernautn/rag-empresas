@@ -10,6 +10,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 KEY_FILES = {"pruebas": ".env.pruebas", "produccion": ".env"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 PRODUCTION_PROJECT = "cdxdhwmzuhavvqspccug"
+NO_GEMINI_KEY = "falta-la-clave-de-pruebas"  # Lo que pone scripts/local_env.py al crear el entorno.
 
 
 class Settings(BaseSettings):
@@ -21,6 +22,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr
     gemini_model: str = "gemini-3.5-flash-lite"
     frontend_origin: str = "http://localhost:3000"
+    simulated_ai: bool = False
 
 
 def app_env() -> str:
@@ -54,5 +56,9 @@ def get_settings() -> Settings:
         raise RuntimeError(
             "Con APP_ENV=pruebas, SUPABASE_URL tiene que ser de esta computadora."
             " Revisá backend/.env.pruebas."
+        )
+    if environment != "pruebas" and settings.simulated_ai:
+        raise RuntimeError(
+            "SIMULATED_AI es solo para APP_ENV=pruebas: en producción, las respuestas no servirían."
         )
     return settings

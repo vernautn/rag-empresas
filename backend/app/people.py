@@ -3,9 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import AfterValidator, BaseModel, EmailStr
+from supabase import PostgrestAPIError
 
 from app.auth import AdminDep, MembershipDep, SupabaseDep, UserDep
 from app.companies import Company
+from app.db import UNIQUE_VIOLATION
 
 router = APIRouter(tags=["personas"])
 
@@ -59,28 +61,17 @@ def list_people(membership: MembershipDep, supabase: SupabaseDep) -> dict:
 def invite(body: NewInvitation, admin: AdminDep, supabase: SupabaseDep) -> dict:
     if any(p["email"] == body.email for p in _members(supabase, admin.company_id)):
         raise HTTPException(409, "Esa persona ya es parte de la empresa")
-    table = supabase.table("company_invitations")
-    invited = (
-        table.select("id")
-        .eq("company_id", admin.company_id)
-        .eq("email", body.email)
-        .execute()
-        .data
-    )
-    if invited:
-        raise HTTPException(409, "Esa persona ya está invitada")
-    return (
-        supabase.table("company_invitations")
-        .insert(
-            {
-                "company_id": admin.company_id,
-                "email": body.email,
-                "invited_by": admin.user_id,
-            }
-        )
-        .execute()
-        .data[0]
-    )
+    invitation = {
+        "company_id": admin.company_id,
+        "email": body.email,
+        "invited_by": admin.user_id,
+    }
+    try:
+        return supabase.table("company_invitations").insert(invitation).execute().data[0]
+    except PostgrestAPIError as error:
+        if error.code == UNIQUE_VIOLATION:
+            raise HTTPException(409, "Esa persona ya está invitada") from error
+        raise
 
 
 @router.delete(

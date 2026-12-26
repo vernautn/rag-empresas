@@ -38,6 +38,8 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   const chats = useConversations(company.id);
   const [view, setView] = useState<View>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(isWide);
+  /** La escondió el panel del costado para tener lugar: al cerrarlo, vuelve. */
+  const [sidebarWaiting, setSidebarWaiting] = useState(false);
   const [activeKey, setActiveKey] = useState<string>();
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
   /** La carpeta abierta en Documentos. */
@@ -57,7 +59,20 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
   function show(next: Shown) {
     setShown(next);
-    if (!fitsAll()) setSidebarOpen(false);
+    if (sidebarOpen && !fitsAll()) {
+      setSidebarOpen(false);
+      setSidebarWaiting(true);
+    }
+  }
+
+  function closePanel() {
+    setShown(undefined);
+    if (sidebarWaiting) toggleSidebar(true);
+  }
+
+  function toggleSidebar(open: boolean) {
+    setSidebarOpen(open);
+    setSidebarWaiting(false);
   }
 
   function clearAttachments() {
@@ -72,13 +87,13 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     clearAttachments();
     setNewScope([]);
     setFolderId(undefined);
-    setShown(undefined);
+    closePanel();
     if (next === "documents") {
       // Otra persona pudo haber cambiado algo.
       void store.refresh();
       void foldersStore.refresh();
     }
-    if (!isWide()) setSidebarOpen(false);
+    if (!isWide()) toggleSidebar(false);
   }
 
   async function upload(files: File[]) {
@@ -122,7 +137,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         type="button"
         aria-label="Cerrar barra lateral"
         inert={!sidebarOpen}
-        onClick={() => setSidebarOpen(false)}
+        onClick={() => toggleSidebar(false)}
         className={`fixed inset-0 z-10 bg-ink/30 transition-opacity duration-300 lg:hidden ${sidebarOpen ? "" : "opacity-0"}`}
       />
       <div
@@ -141,7 +156,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
           onRemoveChat={removeChat}
           onOpenView={(next) => open(next)}
           onSelectCompany={onSelectCompany}
-          onClose={() => setSidebarOpen(false)}
+          onClose={() => toggleSidebar(false)}
         />
       </div>
 
@@ -169,7 +184,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
               type="button"
               aria-label="Mostrar barra lateral"
               title="Mostrar barra lateral"
-              onClick={() => setSidebarOpen(true)}
+              onClick={() => toggleSidebar(true)}
               className="icon-button"
             >
               <Icon name="sidebar" />
@@ -229,9 +244,9 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
       {shown &&
         ("path" in shown ? (
-          <FilePanel file={shown} onClose={() => setShown(undefined)} />
+          <FilePanel file={shown} onClose={closePanel} />
         ) : (
-          <SourcePanel source={shown} onClose={() => setShown(undefined)} />
+          <SourcePanel source={shown} onClose={closePanel} />
         ))}
     </div>
   );

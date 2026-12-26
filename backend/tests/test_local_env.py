@@ -114,6 +114,9 @@ def test_only_local_commands_are_used(computer: Computer) -> None:
         "tcp://192.168.0.10:2375",
         "npipe:////192.0.2.1/pipe/docker_engine",
         "npipe:////./UNC/192.0.2.1/pipe/docker_engine",  # Windows también llega así a otra.
+        "npipe:////./pipe/../UNC/192.0.2.1/pipe/x",
+        r"npipe:////./pipe/..\UNC\192.0.2.1\pipe\x",
+        "npipe:////./pipe/",
         "",
     ],
 )
@@ -126,7 +129,13 @@ def test_refuses_docker_on_another_computer(computer: Computer, command: str, ho
 
 
 @pytest.mark.parametrize(
-    "host", ["npipe:////./pipe/dockerDesktopLinuxEngine", "unix:///var/run/docker.sock"]
+    "host",
+    [
+        "npipe:////./pipe/docker_engine",
+        "npipe:////./pipe/dockerDesktopLinuxEngine",
+        "unix:///var/run/docker.sock",
+        "unix:///home/ana/.docker/desktop/docker.sock",
+    ],
 )
 def test_accepts_docker_on_this_computer(computer: Computer, host: str) -> None:
     computer.docker_host = host

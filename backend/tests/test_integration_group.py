@@ -36,6 +36,9 @@ def test_fails_if_the_database_is_off() -> None:
         result = run_pytest(GROUP, SUPABASE_URL=url)
 
     assert_refused(result, "scripts.local_env crear")
+    # Crearla borra lo que haya: antes ofrece prenderla.
+    before, _, _ = result.stderr.partition("scripts.local_env crear")
+    assert "npx supabase start" in before
 
 
 @pytest.mark.parametrize(

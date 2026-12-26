@@ -81,8 +81,9 @@ def test_ten_failures_at_once_give_back_ten(
     world: World, client: TestClient, sql: psycopg.Connection, ai: FakeAI
 ) -> None:
     people = [world.person(name) for name in ("ana", "beto", "caro")]
-    company = world.company(*people)
+    company, other = world.company(*people), world.company(world.person("eva"))
     world.limit(company, "questions", quota=100, used=5)
+    world.use(other, "questions", 5)
     working = Pause(ai, "embed_query", AIError("IA saturada", temporary=True))
 
     with ThreadPoolExecutor(TEN) as pool:
@@ -94,6 +95,7 @@ def test_ten_failures_at_once_give_back_ten(
 
     assert {future.result().status_code for future in futures} == {503}
     assert world.used(company, "questions") == 5
+    assert world.used(other, "questions") == 5  # Lo que se devuelve es de una sola empresa.
 
 
 def test_ten_companies_at_once_stop_at_five(

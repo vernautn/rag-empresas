@@ -149,10 +149,12 @@ def server(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run(server: Path, app_env: str | None, *command: str) -> subprocess.CompletedProcess[str]:
+def run(
+    server: Path, app_env: str | None, *command: str, **more: str
+) -> subprocess.CompletedProcess[str]:
     names = {"APP_ENV", *(name.upper() for name in config.Settings.model_fields)}
     env = {key: value for key, value in os.environ.items() if key.upper() not in names}
-    env |= {"PYTHONIOENCODING": "utf-8"} | ({"APP_ENV": app_env} if app_env else {})
+    env |= {"PYTHONIOENCODING": "utf-8"} | ({"APP_ENV": app_env} if app_env else {}) | more
     return subprocess.run(
         [sys.executable, *command],
         cwd=server,
@@ -183,6 +185,48 @@ def test_test_server_does_not_start_against_another_computer(server: Path) -> No
     assert result.returncode != 0
     assert "SUPABASE_URL" in result.stderr
     assert "Application startup complete" not in result.stderr
+
+
+@pytest.mark.parametrize("where", ["en el archivo", "al prenderlo"])
+def test_production_does_not_start_with_the_simulated_ai(server: Path, where: str) -> None:
+    asked = {"SIMULATED_AI": "true"}
+    if where == "en el archivo":
+        write_keys(server / ".env", "https://inventado.supabase.co", **asked)
+        result = run(server, "produccion", *UVICORN)
+    else:
+        result = run(server, "produccion", *UVICORN, **asked)
+
+    assert result.returncode != 0
+    assert "SIMULATED_AI" in result.stderr
+    assert "Application startup complete" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("asked", "answer", "ai"),
+    [
+        ({}, {"environment": "pruebas"}, "GeminiAI"),
+        ({"SIMULATED_AI": "false"}, {"environment": "pruebas"}, "GeminiAI"),
+        (
+            {"SIMULATED_AI": "true"},
+            {"environment": "pruebas", "simulated_ai": True},
+            "SimulatedAI",
+        ),
+    ],
+)
+def test_the_simulated_ai_is_only_used_if_asked_and_it_shows(
+    server: Path, asked: dict, answer: dict, ai: str
+) -> None:
+    code = """
+import json
+from fastapi.testclient import TestClient
+from app import ai, main
+answer = TestClient(main.app).get("/environment").json()
+print(json.dumps([answer, type(ai.get_ai()).__name__]))
+"""
+    result = run(server, "pruebas", "-c", code, **asked)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [answer, ai]
 
 
 @pytest.mark.parametrize(

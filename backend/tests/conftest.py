@@ -11,6 +11,7 @@ os.environ |= {
     "SUPABASE_SECRET_KEY": "inventada",
     "GEMINI_API_KEY": "inventada",
     "GEMINI_MODEL": "inventado",
+    "SIMULATED_AI": "false",
     "FRONTEND_ORIGIN": "http://localhost:3000",
 }
 

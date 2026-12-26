@@ -5,6 +5,10 @@ from supabase import Client, ClientOptions, create_client
 
 from app.config import get_settings
 
+# Códigos de error de Postgres.
+UNIQUE_VIOLATION = "23505"
+FOREIGN_KEY_VIOLATION = "23503"
+
 
 @lru_cache
 def get_supabase() -> Client:

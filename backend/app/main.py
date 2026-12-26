@@ -41,6 +41,6 @@ def health() -> dict[str, str]:
 if app_env() == "pruebas":
 
     @app.get("/environment")
-    def environment() -> dict[str, str]:
+    def environment() -> dict[str, str | bool]:
         """Para comprobar, antes de probar algo, que no es la app verdadera."""
-        return {"environment": "pruebas"}
+        return {"environment": "pruebas"} | ({"simulated_ai": True} if settings.simulated_ai else {})

@@ -8,11 +8,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from supabase import Client, PostgrestAPIError
 
 from app.auth import AdminDep, Membership, MembershipDep, SupabaseDep
+from app.db import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 
 router = APIRouter(prefix="/companies/{company_id}/folders", tags=["carpetas"])
-
-UNIQUE_VIOLATION = "23505"
-FOREIGN_KEY_VIOLATION = "23503"
 
 
 class FolderData(BaseModel):

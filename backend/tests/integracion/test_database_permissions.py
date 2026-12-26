@@ -1,10 +1,13 @@
 """Con la clave pública, que cualquiera puede sacar de la web, no se llega a ningún dato."""
 
+from uuid import uuid4
+
 import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from storage3.exceptions import StorageApiError
+from storage3.types import CreateSignedUploadUrlOptions
 from supabase import PostgrestAPIError
 
 from app.config import get_settings
@@ -108,3 +111,31 @@ def test_the_public_key_gets_no_data(
     assert files.list(company.id) == []
     public = f"{get_settings().supabase_url}/storage/v1/object/public/{BUCKET}/{path}"
     assert httpx.get(public, headers={"apikey": public_key()}).is_client_error
+
+
+def test_nobody_writes_files_without_the_app(world: World, subtests: pytest.Subtests) -> None:
+    ana, eva = world.person("ana"), world.person("eva")
+    companies = {"la suya": world.company(ana), "otra": world.company(eva)}
+    files = ana.web.storage.from_(BUCKET)
+    stored = "select name, version, metadata::text from storage.objects where name like %s"
+
+    for (name, company), owner in zip(companies.items(), (ana, eva), strict=True):
+        document = world.upload(owner, company, "contrato.txt")
+        path = world.one("select storage_path from public.documents where id = %s", document)
+        new = f"{company.id}/{uuid4()}.txt"
+        before = world.sql.execute(stored, (f"{company.id}/%",)).fetchall()
+        attempts = {
+            "subir": lambda: files.upload(new, b"ajeno"),
+            "pisar al subir": lambda: files.upload(path, b"ajeno", {"upsert": "true"}),
+            "pisar": lambda: files.update(path, b"ajeno"),
+            "enlace para subir": lambda: files.create_signed_upload_url(new),
+            "enlace para pisar": lambda: files.create_signed_upload_url(
+                path, CreateSignedUploadUrlOptions(upsert="true")
+            ),
+        }
+        for attempt, write in attempts.items():
+            with subtests.test(company=name, attempt=attempt):
+                with pytest.raises(StorageApiError, match="row-level security"):
+                    write()
+        with subtests.test(company=name, attempt="queda todo igual"):
+            assert world.sql.execute(stored, (f"{company.id}/%",)).fetchall() == before

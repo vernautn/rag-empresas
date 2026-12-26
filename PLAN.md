@@ -117,7 +117,7 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 - [x] **T0.2 Tests contra la base de verdad**
   - `backend/tests/integracion/`, con la IA simulada. Cubre primero lo que ya existe: aislamiento entre empresas, carpetas privadas, límites de uso con 10 pedidos a la vez, invitaciones y tope de empresas.
   - Criterios: si la base no está prendida, **fallan**, no se saltean; cada test crea sus datos y no depende del orden.
-- [ ] **T0.3 Tests de punta a punta en el navegador**
+- [x] **T0.3 Tests de punta a punta en el navegador**
   - Playwright en `frontend/e2e/`, contra el entorno de pruebas. La IA simulada solo se puede activar con `APP_ENV=pruebas`.
   - Primer recorrido (E2E-0): crear cuenta, confirmar el correo, crear empresa, subir un documento, preguntar, abrir la fuente, armar y bajar un Excel, invitar a alguien, y que esa persona entre y no vea la carpeta privada.
 - [ ] **T0.4 Todo junto en GitHub**

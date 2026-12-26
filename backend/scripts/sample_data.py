@@ -1,14 +1,13 @@
 """Datos inventados del entorno de pruebas. Es el único lugar con las contraseñas de prueba."""
 
 from io import BytesIO
-from random import Random
 
 from reportlab.pdfgen.canvas import Canvas
 from supabase import Client
 
-from app.ai import EMBEDDING_DIMENSIONS
 from app.documents import BUCKET, process_document
 from app.extraction import EXTENSIONS, detect_type
+from app.simulated_ai import SimulatedAI
 
 PASSWORD = "Prueba1234"  # La misma para todos.
 
@@ -96,21 +95,6 @@ DOCUMENTS = [
 ]
 
 
-class InventedAI:
-    """Vectores inventados: el mismo texto da siempre el mismo, sin llamar a Gemini."""
-
-    def embed_documents(self, _title: str, texts: list[str]) -> list[list[float]]:
-        return [self._vector(text) for text in texts]
-
-    def transcribe(self, _content: bytes, _mime_type: str) -> str:
-        raise NotImplementedError("Los documentos de prueba no necesitan OCR")
-
-    @staticmethod
-    def _vector(text: str) -> list[float]:
-        random = Random(text)
-        return [random.uniform(-1, 1) for _ in range(EMBEDDING_DIMENSIONS)]
-
-
 def load(db: Client) -> None:
     """Carga todo en una base recién creada."""
     for company_id, name in COMPANIES.items():
@@ -155,7 +139,7 @@ def _load_document(
         document["storage_path"], content, {"content-type": mime_type}
     )
     # La lectura es la misma de la app: acá solo cambia la IA.
-    process_document(db, InventedAI(), document)
+    process_document(db, SimulatedAI(), document)
     saved = db.table("documents").select("status").eq("id", document_id).execute().data
     if saved != [{"status": "ready"}]:
         raise RuntimeError(f"No se pudo leer el documento de prueba {filename}")

@@ -77,6 +77,26 @@ def test_accepting_many_times_at_once_enters_once(
     assert people["invitations"] == []
 
 
+def test_inviting_twice_at_once_invites_once(
+    world: World, client: TestClient, sql: psycopg.Connection, ana: Person, company: Company
+) -> None:
+    body = {"email": f"caro.{world.tag}@example.com"}
+
+    def invite_her():
+        return client.post(f"{company.url}/invitations", json=body, headers=ana.headers)
+
+    with ThreadPoolExecutor(2) as pool, held(sql, "company_invitations", 2):
+        futures = start(pool, [invite_her] * 2)
+    accepted, repeated = sorted(
+        (future.result() for future in futures), key=lambda response: response.status_code
+    )
+
+    assert (accepted.status_code, repeated.status_code) == (201, 409)
+    assert repeated.json() == {"detail": "Esa persona ya está invitada"}
+    people = client.get(f"{company.url}/people", headers=ana.headers).json()
+    assert people["invitations"] == [accepted.json()]
+
+
 def test_a_cancelled_invitation_is_useless(
     world: World, client: TestClient, ana: Person, company: Company
 ) -> None:

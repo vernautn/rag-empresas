@@ -188,12 +188,18 @@ def test_foreign_looks_like_missing(
                 assert seen[0] == status
 
     assert world.stored(foreign) == before
+    assert ai.history is None  # Ni la IA llegó a leer un chat ajeno.
 
 
-def test_lists_do_not_mix_companies(world: World, client: TestClient, ai: FakeAI) -> None:
-    ana, eva = world.person("ana"), world.person("eva")
-    company, foreign = world.company(ana), world.company(eva)
-    theirs = fill(world, ai, foreign, eva)
+@pytest.mark.parametrize("owner", ["otra persona", "la misma persona"])
+def test_lists_do_not_mix_companies(
+    world: World, client: TestClient, ai: FakeAI, owner: str
+) -> None:
+    ana = world.person("ana")
+    other = world.person("eva") if owner == "otra persona" else ana
+    company, foreign = world.company(ana), world.company(other)
+    theirs = fill(world, ai, foreign, other)
+    hidden = [value for value in theirs.values() if isinstance(value, str)] + ["precios.txt"]
     world.upload(ana, company, "horarios.txt")
 
     world.ask(ana, company)
@@ -204,10 +210,13 @@ def test_lists_do_not_mix_companies(world: World, client: TestClient, ai: FakeAI
 
     lists = [path for method, path in identifiers(client.app) if method == "GET"]
     lists = [path for path in lists if set(re.findall(r"{(\w+)}", path)) <= {"company_id"}]
-    assert COMPANY + "/documents" in lists
+    assert {COMPANY + "/documents", COMPANY + "/conversations"} <= set(lists)
+    if other is ana:  # Las que no son de una empresa tienen que mostrar las dos.
+        lists = [path for path in lists if path.startswith(COMPANY)]
+    else:
+        hidden += [other.id, other.email]
     for path in lists:
         response = client.get(path.format(company_id=company.id), headers=ana.headers)
         assert response.status_code == 200, path
-        for value in (*theirs.values(), eva.id, eva.email, "precios.txt"):
-            if isinstance(value, str):
-                assert value not in response.text, path
+        for value in hidden:
+            assert value not in response.text, path

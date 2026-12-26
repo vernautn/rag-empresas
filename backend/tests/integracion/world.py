@@ -1,6 +1,7 @@
 """Empresas, personas y documentos inventados, creados en la base de pruebas para un solo test."""
 
 import json
+import os
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -30,6 +31,9 @@ WORD = WordContent(
 
 def connect() -> psycopg.Connection:
     """Conexión directa, para ver lo que la app no muestra."""
+    # Las variables PG* le ganan a lo de abajo, o lo completan: podrían llevar a otra base.
+    for name in [name for name in os.environ if name.upper().startswith("PG")]:
+        del os.environ[name]
     config = tomllib.loads((ROOT / "supabase" / "config.toml").read_text(encoding="utf-8"))
     return psycopg.connect(
         # La misma computadora que ya controló app/config.py.
@@ -154,11 +158,14 @@ class World:
             "update public.companies set plan_id = %s where id = %s", (self.tag, company.id)
         )
         if used:  # Sin nada usado, tampoco hay fila: es el primer pedido del mes.
-            self.sql.execute(
-                "insert into public.company_usage (company_id, month, kind, used)"
-                " values (%s, private.current_month(), %s, %s)",
-                (company.id, kind, used),
-            )
+            self.use(company, kind, used)
+
+    def use(self, company: Company, kind: str, used: int) -> None:
+        self.sql.execute(
+            "insert into public.company_usage (company_id, month, kind, used)"
+            " values (%s, private.current_month(), %s, %s)",
+            (company.id, kind, used),
+        )
 
     def used(self, company: Company, kind: str) -> int:
         return self.one(
@@ -196,15 +203,9 @@ class World:
 
     def clean(self) -> None:
         mine = f"%{self.tag}%"
-        companies = [
-            str(id)
-            for (id,) in self.sql.execute(
-                "select id from public.companies where name like %s"
-                " union select m.company_id from public.company_members m"
-                " join auth.users u on u.id = m.user_id where u.email like %s",
-                (mine, mine),
-            )
-        ]
+        # Por su nombre, y no por quién participa: alguien del test puede estar en una ajena.
+        found = self.sql.execute("select id from public.companies where name like %s", (mine,))
+        companies = [str(id) for (id,) in found]
         files = self.sql.execute(
             "select name from storage.objects"
             " where bucket_id = %s and split_part(name, '/', 1) = any(%s)",

@@ -20,11 +20,15 @@ CREATE = (
     "Con Docker Desktop abierto, desde backend/ corré:"
     r" .\.venv\Scripts\python -m scripts.local_env crear"
 )
+# Primero lo que no borra nada.
+TURN_ON = f"""La base de pruebas no responde.
+- Si ya la habías creado, prendela. Con Docker Desktop abierto, desde la raíz: npx supabase start
+- Si todavía no existe, creala. {CREATE}"""
 SERVICES = ("rest/v1/plans?select=id", "auth/v1/health", "storage/v1/bucket/documents")
 
 os.environ.setdefault("APP_ENV", "pruebas")
 # Tapa la de backend/.env.pruebas, que puede ser una que anda: acá la IA es siempre la simulada.
-os.environ["GEMINI_API_KEY"] = "inventada"
+os.environ |= {"GEMINI_API_KEY": "inventada", "SIMULATED_AI": "false"}
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -56,7 +60,7 @@ def pytest_sessionstart() -> None:
             applied = sql.execute("select version from supabase_migrations.schema_migrations")
             versions = {version for (version,) in applied}
     except (httpx.HTTPError, psycopg.Error) as error:
-        raise pytest.UsageError(f"La base de pruebas no responde. {CREATE}") from error
+        raise pytest.UsageError(TURN_ON) from error
     if versions != {m.name.partition("_")[0] for m in ROOT.glob("supabase/migrations/*.sql")}:
         raise pytest.UsageError(f"La base de pruebas tiene otras migraciones. {CREATE}")
 

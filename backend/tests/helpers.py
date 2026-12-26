@@ -116,6 +116,9 @@ class FakeQuery:
                 }
                 new = [defaults | row for row in new]
             if self.name == "company_invitations":
+                invited = {(row["company_id"], row["email"]) for row in rows}
+                if any((row["company_id"], row["email"]) in invited for row in new):
+                    raise PostgrestAPIError({"code": "23505", "message": "repetida"})
                 company = {"name": "Empresa"}
                 new = [{"id": str(uuid4()), "companies": company} | row for row in new]
             if self.name == "exchange_files":

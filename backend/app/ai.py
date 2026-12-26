@@ -7,12 +7,12 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
-from app.config import get_settings
+from app.config import NO_GEMINI_KEY, app_env, get_settings
 from app.files import ExcelContent, FileFormat, WordContent
 
 logger = logging.getLogger(__name__)
@@ -287,8 +287,15 @@ def _request_json(key: str, text: str, fragments: Sequence[dict]) -> str:
 @lru_cache
 def get_ai() -> GeminiAI:
     settings = get_settings()
+    if settings.simulated_ai:
+        from app.simulated_ai import SimulatedAI  # Recién acá: en producción, ni se carga.
+
+        return SimulatedAI()
+    key = settings.gemini_api_key.get_secret_value()
+    if app_env() == "pruebas" and key == NO_GEMINI_KEY:
+        raise HTTPException(503, "Falta la clave de la IA: poné GEMINI_API_KEY en backend/.env.pruebas")
     client = genai.Client(
-        api_key=settings.gemini_api_key.get_secret_value(),
+        api_key=key,
         http_options=types.HttpOptions(
             timeout=60_000,
             retry_options=types.HttpRetryOptions(attempts=4, max_delay=15),

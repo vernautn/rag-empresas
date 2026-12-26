@@ -2,9 +2,14 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from google.genai import errors
+from pydantic import SecretStr
 
-from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, GeminiAI
+from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, GeminiAI, get_ai
+from app.config import NO_GEMINI_KEY
+from app.main import app
+from tests.conftest import AUTH_A, COMPANY_A
 
 
 def make_ai(**methods) -> GeminiAI:
@@ -60,6 +65,30 @@ def test_translates_provider_errors(error: Exception, temporary: bool) -> None:
     with pytest.raises(AIError) as caught:
         make_ai(generate_content=raising(error)).answer("hola", [])
     assert caught.value.temporary is temporary
+
+
+def test_without_a_test_key_it_says_which_one_and_where(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del app.dependency_overrides[get_ai]
+    settings = SimpleNamespace(
+        simulated_ai=False, gemini_api_key=SecretStr(NO_GEMINI_KEY), gemini_model="modelo"
+    )
+    monkeypatch.setattr("app.ai.get_settings", lambda: settings)
+    get_ai.cache_clear()
+    url = f"/companies/{COMPANY_A}/questions"
+    response = client.post(url, json={"question": "¿?"}, headers=AUTH_A)
+
+    assert response.status_code == 503
+    assert "GEMINI_API_KEY" in response.json()["detail"]
+    assert "backend/.env.pruebas" in response.json()["detail"]
+
+    # En producción no cambia nada: contesta lo que diga Gemini.
+    monkeypatch.setenv("APP_ENV", "produccion")
+    assert isinstance(get_ai(), GeminiAI)
+    get_ai.cache_clear()
+    with pytest.raises(AIError, match=r"^La IA rechazó el pedido\.$"):
+        make_ai(generate_content=raising(errors.ClientError(400, {}))).answer("hola", [])
 
 
 @pytest.mark.parametrize("text", [None, "", "no es json"])

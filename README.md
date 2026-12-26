@@ -49,6 +49,7 @@ La primera vez descarga las imágenes, que ocupan unos 5 GB en el disco; despué
 - **Prender la app:** `.\.venv\Scripts\python scripts\serve.py pruebas` desde `backend/`, y `npm run dev:pruebas` desde `frontend/`.
 - **Correos:** no salen de esta computadora. Se leen en http://localhost:54324.
 - **IA:** para preguntar o subir documentos, poné en `backend/.env.pruebas` una clave de Gemini que no sea la de producción. Volver a crear el entorno la conserva.
+- **IA simulada:** con `$env:SIMULATED_AI = "true"` antes de prender la API, no hace falta clave ni se gasta cupo. No entiende lo que lee: contesta copiando el renglón más parecido a la pregunta, y cada respuesta empieza con `[IA simulada]`. En producción, la API no arranca si se la piden.
 - **Apagar Supabase sin borrar nada:** `npx supabase stop` desde la raíz, y `npx supabase start` para volver a prenderlo.
 - **Red:** Docker abre los puertos 54321, 54322 y 54324 a toda la red, con claves que son iguales en cualquier computadora. Quien esté en la misma red puede leer y cambiar esos datos y, desde ahí, llegar a otros servicios de esta computadora. No cargues datos verdaderos y, en una red ajena, apagalo con `npx supabase stop`.
 
@@ -66,7 +67,7 @@ API en http://localhost:8000.
 | Ruta | Qué hace |
 | --- | --- |
 | `GET /health` | Dice si está encendida |
-| `GET /environment` | Responde `pruebas` en el entorno de pruebas; en producción no existe |
+| `GET /environment` | Responde `pruebas` en el entorno de pruebas, y avisa si la IA es la simulada; en producción no existe |
 | `POST /companies` | Crea una empresa; quien la crea queda como administrador. Hasta 5 por persona |
 | `GET /companies` | Lista las empresas del usuario |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta |
@@ -134,3 +135,17 @@ npm run dev
 ```
 
 Web en http://localhost:3000. Necesita el backend encendido.
+
+### Tests del frontend
+
+También son dos grupos, y se corren desde `frontend/`:
+
+```powershell
+npx playwright install chromium   # una sola vez: el navegador de las pruebas
+npm run e2e                       # de punta a punta, en el navegador
+npm test                          # rápidos: los controles para no mezclar pruebas con producción
+```
+
+`npm run e2e` prende la API y la web de pruebas, con la IA simulada, y las apaga al terminar aunque algo falle. Necesita la base de pruebas prendida y los puertos 3010 y 8010 libres; si no, falla y dice qué hacer. Cada prueba crea sus propios datos y los borra. Tarda un minuto y medio.
+
+Si algo falla, en `frontend/test-results/` quedan la última pantalla y el paso a paso, que se abre con `npx playwright show-trace` y la ruta del `trace.zip`.

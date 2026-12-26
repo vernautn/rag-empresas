@@ -92,6 +92,19 @@ def test_lists_and_searches(
     assert ai.seen == []
 
 
+def test_only_admins_know_who_else_enters(
+    world: World, client: TestClient, ana: Person, caro: Person, dani: Person, company: Company
+) -> None:
+    world.folder(ana, company, "Dirección", caro, dani)
+
+    def allowed(person: Person) -> list[str]:
+        [folder] = client.get(f"{company.url}/folders", headers=person.headers).json()
+        return sorted(folder["user_ids"])
+
+    assert allowed(ana) == sorted([caro.id, dani.id])
+    assert allowed(caro) == []
+
+
 def test_errors(
     world: World,
     client: TestClient,
@@ -167,6 +180,7 @@ def test_chats_of_others(
     assert answer(world.ask(dani, company, conversation_id=chat), chat) == answer(
         world.ask(dani, company, conversation_id=missing), missing
     )
+    assert ai.history is None  # No alcanza con responder 404: tampoco lo leyó la IA.
     assert sources(client, company, ana, chat) == ["sueldos.txt"]
 
 

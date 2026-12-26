@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseEnv } from "node:util";
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
@@ -11,6 +14,12 @@ const isTest = APP_ENV === "pruebas";
 // Next completa con .env.local, que apunta a producción, cualquier variable que falte. Sin este
 // control, la web de pruebas usaría los datos verdaderos sin avisar.
 if (isTest) {
+  const testKeys = parseEnv(readFileSync(join(__dirname, ".env.pruebas"), "utf8"));
+  for (const [name, value] of Object.entries(process.env)) {
+    if (name.startsWith("NEXT_PUBLIC_") && value !== testKeys[name]) {
+      throw new Error(`Con APP_ENV=pruebas, ${name} tiene que salir de frontend/.env.pruebas.`);
+    }
+  }
   for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_API_URL"]) {
     const url = URL.parse(process.env[name] ?? "");
     const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname ?? "");
