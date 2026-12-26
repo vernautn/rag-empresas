@@ -1,5 +1,6 @@
 """La copia de seguridad de la base de prueba, en un depósito S3 de prueba."""
 
+import json
 import re
 from collections.abc import Iterator
 from hashlib import sha256
@@ -9,6 +10,7 @@ import pytest
 
 from app.documents import BUCKET
 from scripts import backup
+from scripts.backup_tools import Depot, Supabase, read_settings
 from tests.integracion import store as test_store
 from tests.integracion.store import Store
 from tests.integracion.world import World
@@ -37,8 +39,14 @@ def configured(settings: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(backup, "ATTEMPTS", 1)
 
 
-def inventories() -> set[str]:
-    return {name for name in backup.Store(backup.Settings()).sizes() if name.endswith(".json")}
+def open_store() -> backup.Store:
+    return backup.Store(
+        read_settings(Depot, "BACKUP_"), read_settings(Supabase, "BACKUP_SOURCE_")
+    )
+
+
+def last_inventory(store: backup.Store) -> dict:
+    return json.loads(store.read(max(store.inventories().values())))
 
 
 def failure(capfd: pytest.CaptureFixture) -> str:
@@ -57,8 +65,8 @@ def test_copies_everything_without_anyone_being_able_to_read_it(
     backup.main()
     [_first] = SUMMARY.fullmatch(capfd.readouterr().out).groups()
 
-    opened = backup.Store(backup.Settings())
-    first = backup.last_inventory(opened)
+    opened = open_store()
+    first = last_inventory(opened)
     for table, rows in first["rows"].items():
         schema, name = table.split(".")
         assert world.one(f'select count(*) from "{schema}"."{name}"') == rows, table
@@ -78,10 +86,10 @@ def test_copies_everything_without_anyone_being_able_to_read_it(
     backup.main()
     output = capfd.readouterr().out
     assert SUMMARY.fullmatch(output).groups() == ("1",)
-    second = backup.last_inventory(opened)
+    second = last_inventory(opened)
     [new] = second["files"].keys() - first["files"].keys()
     assert first["files"].items() < second["files"].items()
-    assert len(inventories()) == 2
+    assert len(opened.inventories()) == 2
 
     # Con la clave se lee; mirando el depósito, no se ve ni qué hay.
     assert opened.read(new) == b"Contenido de vacaciones.txt"
@@ -96,13 +104,13 @@ def test_copies_everything_without_anyone_being_able_to_read_it(
     ("name", "value", "message"),
     [
         (
-            "BACKUP_DATABASE_URL",
+            "BACKUP_SOURCE_DATABASE_URL",
             "postgresql://postgres" + ":postgres@127.0.0.1:1/postgres",
-            "No se pudo leer la base: ",
+            "No se pudo leer la base: no responde.",
         ),
-        ("BACKUP_SOURCE_SECRET", "otra", "No se pudieron copiar los archivos: SignatureDoes"),
-        ("BACKUP_STORE_SECRET", "otra", "No se pudo abrir el depósito: "),
-        ("BACKUP_STORE_BUCKET", "no-existe", "No se pudo abrir el depósito: "),
+        ("BACKUP_SOURCE_FILES_SECRET", "otra", "No se pudieron copiar los archivos: no aceptó"),
+        ("BACKUP_STORE_SECRET", "otra", "No se pudo abrir el depósito: no aceptó las claves."),
+        ("BACKUP_STORE_BUCKET", "no-existe", "No se pudo abrir el depósito: no existe"),
         ("BACKUP_PASSWORD", "otra" * 10, "En el depósito hay algo que no se abre con esta clave."),
     ],
 )
@@ -113,12 +121,13 @@ def test_a_failure_does_not_leave_a_valid_backup(
     value: str,
     message: str,
 ) -> None:
-    backup.Store(backup.Settings()).save("otra-copia", [b"algo"])
-    before = inventories()
+    store = open_store()
+    store.save("otra-copia", [b"algo"])
+    before = store.inventories()
     with monkeypatch.context() as changed:
         changed.setenv(name, value)
         assert failure(capfd).startswith(f"La copia falló y no vale. {message}")
-    assert inventories() == before
+    assert store.inventories() == before
 
 
 def test_a_lost_file_is_noticed(world: World, capfd: pytest.CaptureFixture) -> None:
@@ -127,9 +136,9 @@ def test_a_lost_file_is_noticed(world: World, capfd: pytest.CaptureFixture) -> N
     document = world.upload(ana, company, "perdido.txt")
     path = world.one("select storage_path from public.documents where id = %s", document)
     world.db.storage.from_(BUCKET).remove([path])
-    before = inventories()
+    before = open_store().inventories()
     assert "Documentos de la base sin su archivo: 1." in failure(capfd)
-    assert inventories() == before
+    assert open_store().inventories() == before
 
 
 def test_a_full_store_is_noticed(
@@ -138,4 +147,4 @@ def test_a_full_store_is_noticed(
     with test_store.store(size="40k") as small:
         monkeypatch.setenv("BACKUP_STORE_ENDPOINT", small.endpoint)
         assert re.search("No se pud(o guardar|ieron copiar)", failure(capfd))
-        assert inventories() == set()
+        assert open_store().inventories() == {}

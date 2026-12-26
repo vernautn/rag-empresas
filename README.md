@@ -122,7 +122,13 @@ Antes de publicarlo falta: HTTPS y un límite de pedidos por dirección IP delan
 - **Cifrado:** todo se cifra antes de salir, también los nombres. Sin la clave, las copias no se pueden abrir y nadie la puede recuperar.
 - **Cuándo vale:** cada copia termina con un inventario, que es lo último que se guarda, después de volver a leer lo guardado. Sin inventario, la copia no vale. Si algo falla, el programa termina en error.
 - **Qué muestra:** cuántas filas y archivos copió, y cuántos MB bajó de Supabase, que en el plan gratis da 5 GB por mes. Nunca nombres de documentos ni claves.
-- **Qué necesita:** Docker, `npm ci` en la raíz y las variables `BACKUP_*` que figuran en `Settings`, en `backend/scripts/backup.py`.
+- **Qué necesita:** Docker, `npm ci` en la raíz y estas variables, que se describen en `backend/scripts/backup_tools.py`: `BACKUP_SOURCE_*` (qué Supabase copiar), `BACKUP_STORE_*` (el depósito) y `BACKUP_PASSWORD` (la clave de cifrado).
+
+`python -m scripts.restore` devuelve una copia a un Supabase **vacío**: la última, o la de la fecha que se le diga. El destino va en las variables `RESTORE_*`; con `--probar` no hacen falta, porque usa uno descartable en esta computadora y lo borra al terminar.
+
+- **Antes de tocar nada** comprueba la copia entera: si la clave es otra, o si falta o cambió algo, avisa y no sigue.
+- **Se niega** a restaurar sobre producción, y sobre cualquier base que ya tenga datos.
+- **Al terminar** vuelve a leer todo y lo compara con la copia: filas, archivos y permisos. Un Supabase nuevo le abre las tablas a la clave pública, así que primero cierra eso.
 
 Una copia nunca va al repositorio: un test falla si encuentra una.
 
@@ -136,7 +142,7 @@ Son dos grupos, y cada uno se corre con su comando, desde `backend/`:
 ```
 
 - **Rápidos:** usan una imitación de la base en memoria. El primer comando corre solo estos.
-- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos seis minutos.
+- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos ocho minutos: uno de ellos restaura una copia entera en otro Supabase, que crea y borra.
 
 Al agregar una ruta que recibe un identificador, hay que sumarla a la lista de `backend/tests/integracion/test_isolation.py`: hasta entonces, ese test falla.
 

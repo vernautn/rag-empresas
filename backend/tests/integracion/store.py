@@ -5,8 +5,10 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from scripts.backup import RCLONE
-from scripts.local_env import supabase
+from pydantic import SecretStr
+
+from scripts.backup_tools import RCLONE, Supabase
+from scripts.local_env import connection
 
 BUCKET = "copias"
 KEY_ID, SECRET = "deposito", "clave-inventada-del-deposito"
@@ -23,6 +25,18 @@ class Store:
         """Todo lo guardado, con sus nombres, como lo vería quien entre al depósito."""
         return docker("exec", self._container, "tar", "-c", "/data")
 
+    @contextmanager
+    def altered(self, name: str) -> Iterator[None]:
+        """Con el último byte de ese archivo cambiado. `name` es el cifrado, tal como está."""
+        path = f"/data/{BUCKET}/{name}"
+        saved = docker("exec", self._container, "cat", path)
+        write = ("exec", "--interactive", self._container, "sh", "-c", f"cat > {path}")
+        docker(*write, content=saved[:-1] + bytes([saved[-1] ^ 1]))
+        try:
+            yield
+        finally:
+            docker(*write, content=saved)
+
 
 @contextmanager
 def store(size: str = "20m") -> Iterator[Store]:
@@ -36,18 +50,17 @@ def store(size: str = "20m") -> Iterator[Store]:
         docker("rm", "--force", container)
 
 
+def variables(prefix: str, supabase: Supabase) -> dict[str, str]:
+    """Las variables de entorno para conectarse a ese Supabase."""
+    return {
+        f"{prefix}{name.upper()}": value.get_secret_value() if type(value) is SecretStr else value
+        for name, value in supabase
+    }
+
+
 def settings(store: Store) -> dict[str, str]:
     """Las variables de entorno para copiar la base de prueba a ese depósito."""
-    status = json.loads(supabase("status", "--output", "json", quiet=True))
-    return {
-        "BACKUP_DATABASE_URL": status["DB_URL"],
-        # rclone corre en un contenedor: para él, esta computadora se llama así.
-        "BACKUP_SOURCE_ENDPOINT": status["STORAGE_S3_URL"].replace(
-            "127.0.0.1", "host.docker.internal"
-        ),
-        "BACKUP_SOURCE_REGION": status["S3_PROTOCOL_REGION"],
-        "BACKUP_SOURCE_KEY_ID": status["S3_PROTOCOL_ACCESS_KEY_ID"],
-        "BACKUP_SOURCE_SECRET": status["S3_PROTOCOL_ACCESS_KEY_SECRET"],
+    return variables("BACKUP_SOURCE_", connection()) | {
         "BACKUP_STORE_ENDPOINT": store.endpoint,
         "BACKUP_STORE_BUCKET": BUCKET,
         "BACKUP_STORE_KEY_ID": KEY_ID,
@@ -56,5 +69,6 @@ def settings(store: Store) -> dict[str, str]:
     }
 
 
-def docker(*arguments: str) -> bytes:
-    return subprocess.run(("docker", *arguments), stdout=subprocess.PIPE, check=True).stdout
+def docker(*arguments: str, content: bytes = b"") -> bytes:
+    command = ("docker", *arguments)
+    return subprocess.run(command, input=content, stdout=subprocess.PIPE, check=True).stdout

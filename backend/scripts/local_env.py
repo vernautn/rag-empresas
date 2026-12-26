@@ -10,12 +10,17 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from dotenv import dotenv_values
 
 from app import config
 from app.config import NO_GEMINI_KEY
 from app.db import get_supabase
+from scripts.backup_tools import Supabase
 from scripts.sample_data import load
 
 ROOT = config.BACKEND.parent
@@ -52,6 +57,10 @@ def require_this_computer() -> None:
     url = dotenv_values(ROOT / "backend" / ".env.pruebas").get("SUPABASE_URL")
     if url and not config.is_local(url):
         sys.exit("En backend/.env.pruebas, SUPABASE_URL es de otra computadora. No se tocó nada.")
+    require_local_docker()
+
+
+def require_local_docker() -> None:
     host = run("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", quiet=True)
     # El punto es esta computadora: en su lugar puede ir la dirección de otra. Y con barras en el
     # nombre, Windows también puede terminar en otra.
@@ -83,9 +92,40 @@ def write_keys(status: dict[str, str]) -> None:
         file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def supabase(*arguments: str, quiet: bool = False) -> str:
+@contextmanager
+def throwaway_supabase() -> Iterator[Supabase]:
+    """Otro Supabase vacío en esta computadora, al lado del de pruebas. Al salir se borra."""
+    require_local_docker()
+    config = (ROOT / "supabase" / "config.toml").read_text(encoding="utf-8")
+    with TemporaryDirectory() as folder:
+        file = Path(folder) / "supabase" / "config.toml"
+        file.parent.mkdir()
+        # Con otro nombre y otros puertos, y sin las migraciones: empieza sin ninguna tabla.
+        config = config.replace("rag-empresas-pruebas", "rag-empresas-descartable")
+        file.write_text(config.replace("port = 543", "port = 553"), encoding="utf-8")
+        supabase("stop", "--no-backup", quiet=True, folder=file.parent.parent)
+        try:
+            supabase("start", quiet=True, folder=file.parent.parent)
+            yield connection(file.parent.parent)
+        finally:
+            supabase("stop", "--no-backup", quiet=True, folder=file.parent.parent)
+
+
+def connection(folder: Path = ROOT) -> Supabase:
+    """Cómo leer la base y los archivos de un Supabase de esta computadora."""
+    status = json.loads(supabase("status", "--output", "json", quiet=True, folder=folder))
+    return Supabase(
+        database_url=status["DB_URL"],
+        files_endpoint=status["STORAGE_S3_URL"],
+        files_region=status["S3_PROTOCOL_REGION"],
+        files_key_id=status["S3_PROTOCOL_ACCESS_KEY_ID"],
+        files_secret=status["S3_PROTOCOL_ACCESS_KEY_SECRET"],
+    )
+
+
+def supabase(*arguments: str, quiet: bool = False, folder: Path = ROOT) -> str:
     cli = ROOT / "node_modules" / ".bin" / ("supabase.cmd" if os.name == "nt" else "supabase")
-    return run(str(cli), *arguments, "--workdir", str(ROOT), quiet=quiet)
+    return run(str(cli), *arguments, "--workdir", str(folder), quiet=quiet)
 
 
 def run(*command: str, quiet: bool = False) -> str:
