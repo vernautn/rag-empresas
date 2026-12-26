@@ -6,6 +6,7 @@ import type { Company, GeneratedFile, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
 import { useFolders } from "@/lib/use-folders";
+import { Activity } from "./activity";
 import type { User } from "./app";
 import { Chat } from "./chat";
 import { Documents } from "./documents";
@@ -17,7 +18,7 @@ import { Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
 import { Usage } from "./usage";
 
-export type View = "chat" | "documents" | "people" | "usage";
+export type View = "chat" | "documents" | "people" | "activity" | "usage";
 
 /** Lo que está abierto en el panel del costado. */
 export type Shown = Source | GeneratedFile;
@@ -242,6 +243,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
           />
         )}
         {view === "people" && <People companyId={company.id} isAdmin={company.is_admin} />}
+        {view === "activity" && <Activity companyId={company.id} />}
         {view === "usage" && <Usage companyId={company.id} />}
         {dragging && (
           <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-card border-2 border-dashed border-pen bg-page/90 text-lg font-semibold">

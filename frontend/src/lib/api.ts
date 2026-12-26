@@ -27,6 +27,34 @@ export type Usage = {
   limits: { kind: "questions" | "files" | "documents"; used: number; quota: number }[];
 };
 
+export type ActivityAction =
+  | "company_created"
+  | "member_joined"
+  | "member_removed"
+  | "document_uploaded"
+  | "document_moved"
+  | "document_deleted";
+
+/** Los correos y los nombres, tal como eran en ese momento. */
+export type ActivityEntry = {
+  id: number;
+  happened_at: string;
+  action: ActivityAction;
+  actor_email: string;
+  document_name: string | null;
+  /** null: sin carpeta. */
+  from_folder: string | null;
+  to_folder: string | null;
+  person_email: string | null;
+};
+
+export type ActivitySummary = {
+  /** Desde cuándo hay registro. */
+  since: string;
+  /** Todas las que aparecen, aunque ya no estén en la empresa. */
+  people: { user_id: string; email: string }[];
+};
+
 export type Source = {
   document_id: string;
   filename: string;
@@ -176,6 +204,23 @@ export const saveFolder = (companyId: string, data: FolderData, id?: string) =>
   );
 
 export const getUsage = (companyId: string) => request<Usage>(`/companies/${companyId}/usage`);
+
+export const getActivitySummary = (companyId: string) =>
+  request<ActivitySummary>(`/companies/${companyId}/activity/summary`);
+
+/** Del más nuevo al más viejo. Los filtros vacíos no filtran. */
+export function listActivity(
+  companyId: string,
+  { person, action, before }: { person: string; action: string; before?: number },
+) {
+  const query = new URLSearchParams();
+  if (person) query.set("person_id", person);
+  if (action) query.set("action", action);
+  if (before) query.set("before", String(before));
+  return request<{ entries: ActivityEntry[]; next: number | null }>(
+    `/companies/${companyId}/activity?${query}`,
+  );
+}
 
 /** Sin `documentIds`, responde con todos los documentos. */
 export const askQuestion = (
