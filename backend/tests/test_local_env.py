@@ -14,6 +14,7 @@ STATUS = {
     "API_URL": "http://127.0.0.1:54321",
     "SECRET_KEY": "secreta-local",
     "PUBLISHABLE_KEY": "publica-local",
+    "DB_URL": "postgresql://127.0.0.1:54322/postgres",
 }
 
 
@@ -45,7 +46,7 @@ def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Computer:
     monkeypatch.setattr(local_env, "ROOT", tmp_path)
     monkeypatch.setattr(config, "BACKEND", tmp_path / "backend")
     monkeypatch.setattr(local_env, "run", computer.run)
-    monkeypatch.setattr(local_env, "load", lambda _db: setattr(computer, "loaded", 1))
+    monkeypatch.setattr(local_env, "load", lambda _db, _url: setattr(computer, "loaded", 1))
     for name in config.Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
     config.get_settings.cache_clear()

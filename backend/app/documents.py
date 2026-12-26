@@ -99,18 +99,23 @@ def upload_document(
             .execute()
             .data[0]
         )
+    files = supabase.storage.from_(BUCKET)
+    upload = {"p_document_id": document_id}
     try:
-        supabase.storage.from_(BUCKET).upload(storage_path, content, {"content-type": mime_type})
+        files.upload(storage_path, content, {"content-type": mime_type})
+        # Recién ahora aparece en la lista y queda anotado en el registro.
+        if not supabase.rpc("finish_upload", upload).execute().data:
+            raise RuntimeError("Otro servidor lo dio por perdido al arrancar")
     except Exception as error:
         logger.exception("No se pudo guardar el documento %s", document_id)
-        deleted = supabase.table("documents").delete().eq("id", document_id).execute().data
+        files.remove([storage_path])
         # Si ya figuraba como fallido, el cupo lo devolvió otro servidor al arrancar.
-        if [row["status"] for row in deleted] != ["failed"]:
+        if supabase.rpc("cancel_upload", upload).execute().data != "failed":
             refund(supabase, membership.company_id, "documents")
         raise HTTPException(502, "No se pudo guardar el archivo") from error
 
     background_tasks.add_task(_process_in_turn, supabase, ai, document)
-    return _for_user(document, membership)
+    return _for_user(document | {"status": "pending"}, membership)
 
 
 @router.get("", response_model=list[Document])
@@ -124,6 +129,7 @@ def list_documents(
         supabase.table("documents")
         .select(COLUMNS)
         .eq("company_id", membership.company_id)
+        .neq("status", "uploading")
         .or_(_visible(supabase, membership))
         .order("created_at", desc=True)
         .range(offset, offset + limit - 1)
@@ -140,10 +146,15 @@ def move_document(
     _find_own_document(supabase, membership, document_id)
     _require_folder(supabase, membership, body.folder_id)
     moved = (
-        supabase.table("documents")
-        .update({"folder_id": body.folder_id and str(body.folder_id)})
-        .eq("id", str(document_id))
-        .eq("company_id", membership.company_id)
+        supabase.rpc(
+            "move_document",
+            {
+                "p_company_id": membership.company_id,
+                "p_document_id": str(document_id),
+                "p_folder_id": body.folder_id and str(body.folder_id),
+                "p_actor_id": membership.user_id,
+            },
+        )
         .execute()
         .data
     )
@@ -163,8 +174,14 @@ def delete_document(
     except Exception as error:
         logger.exception("No se pudo borrar el archivo de %s", document_id)
         raise HTTPException(502, "No se pudo borrar el archivo. Probá de nuevo.") from error
-    # Los fragmentos se borran en cascada.
-    supabase.table("documents").delete().eq("id", str(document_id)).execute()
+    supabase.rpc(
+        "delete_document",
+        {
+            "p_company_id": membership.company_id,
+            "p_document_id": str(document_id),
+            "p_actor_id": membership.user_id,
+        },
+    ).execute()
 
 
 def _visible(supabase: Client, membership: Membership) -> str:
@@ -192,6 +209,7 @@ def _find_own_document(
         .select("storage_path, uploaded_by")
         .eq("id", str(document_id))
         .eq("company_id", membership.company_id)
+        .neq("status", "uploading")
         .or_(_visible(supabase, membership))
         .execute()
         .data

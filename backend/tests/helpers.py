@@ -115,7 +115,7 @@ class FakeQuery:
             if self.name == "documents":
                 defaults = {
                     "folder_id": None,
-                    "status": "pending",
+                    "status": "uploading",
                     "error_message": None,
                     "created_at": datetime.now(UTC).isoformat(),
                 }
@@ -323,6 +323,55 @@ class FakeSupabase:
                 folder.update(data)
                 return folder_id
         return None
+
+    def _own(self, company_id: str, document_id: str) -> list[dict]:
+        return [
+            d
+            for d in self.tables["documents"]
+            if (d["id"], d["company_id"]) == (document_id, company_id) and d["status"] != "uploading"
+        ]
+
+    def _rpc_finish_upload(self, document_id: str) -> bool:
+        if ("documents", "finish") in self.failures:
+            raise RuntimeError("falla simulada")
+        found = [
+            d
+            for d in self.tables["documents"]
+            if (d["id"], d["status"]) == (document_id, "uploading")
+        ]
+        for document in found:
+            document["status"] = "pending"
+        return bool(found)
+
+    def _rpc_cancel_upload(self, document_id: str) -> str | None:
+        found = [
+            d
+            for d in self.tables["documents"]
+            if d["id"] == document_id and d["status"] in ("uploading", "failed")
+        ]
+        self.tables["documents"] = [d for d in self.tables["documents"] if d not in found]
+        return found[0]["status"] if found else None
+
+    def _rpc_move_document(
+        self, company_id: str, document_id: str, folder_id: str | None, actor_id: str
+    ) -> list[dict]:
+        found = self._own(company_id, document_id)
+        for document in found:
+            document["folder_id"] = folder_id
+        return [dict(d) for d in found]
+
+    def _rpc_delete_document(self, company_id: str, document_id: str, actor_id: str) -> bool:
+        found = self._own(company_id, document_id)
+        self.tables["documents"] = [d for d in self.tables["documents"] if d not in found]
+        return bool(found)
+
+    def _rpc_remove_member(self, company_id: str, user_id: str, actor_id: str) -> bool:
+        key = (company_id, user_id, "member")
+        before = self.tables["company_members"]
+        self.tables["company_members"] = [
+            m for m in before if (m["company_id"], m["user_id"], m["role"]) != key
+        ]
+        return len(self.tables["company_members"]) < len(before)
 
     def _rpc_get_usage(self, company_id: str) -> list[dict]:
         return [

@@ -101,13 +101,14 @@ def test_deleting_a_document_halfway_counts(
 
     monkeypatch.setattr(ai, "embed_documents", delete_and_embed)
     if moment == "waiting":
-        store = db._upload
+        finish = db._rpc_finish_upload
 
-        def upload_and_delete(*args) -> None:
-            store(*args)
+        def finish_and_delete(document_id: str) -> bool:
+            finished = finish(document_id)
             db.tables["documents"].clear()
+            return finished
 
-        db.storage.from_ = lambda _bucket: SimpleNamespace(upload=upload_and_delete)
+        monkeypatch.setattr(db, "_rpc_finish_upload", finish_and_delete)
     assert upload(client).status_code == 202
     assert db.used["documents"] == 1
     assert len(embedded) == (moment == "reading")  # Borrado antes de su turno, no se lee.
@@ -133,7 +134,9 @@ def test_deleting_a_document_that_could_not_be_saved_does_not_count(
         db.tables["documents"].clear()
         raise RuntimeError("falla simulada")
 
-    db.storage.from_ = lambda _bucket: SimpleNamespace(upload=delete_and_fail)
+    db.storage.from_ = lambda _bucket: SimpleNamespace(
+        upload=delete_and_fail, remove=db._remove
+    )
     assert upload(client).status_code == 502
     assert db.used["documents"] == 0
 

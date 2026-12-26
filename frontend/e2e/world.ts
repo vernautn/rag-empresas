@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { test as base, expect } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-import { API, MAILBOX, testKeys } from "./environment";
+import { API, MAILBOX, sql, testKeys } from "./environment";
 
 export const PRICES = {
   name: "Lista de precios.csv",
@@ -32,9 +32,8 @@ export class World {
 
   /** Una empresa con la lista de precios ya leída. Devuelve el correo de quien la administra. */
   async office(): Promise<string> {
-    const email = this.email("ana");
+    const { email } = await this.account("ana");
     const { password } = this;
-    await this.admin.auth.admin.createUser({ email, password, email_confirm: true });
     const { data } = await connect().auth.signInWithPassword({ email, password });
 
     const send = async (path: string, init?: RequestInit) => {
@@ -57,13 +56,19 @@ export class World {
     return email;
   }
 
-  /** Suma a alguien a esa empresa, sin pasar por la invitación. Devuelve su correo. */
-  async member(name: string): Promise<string> {
+  /** Una cuenta con el correo confirmado, sin ninguna empresa. */
+  async account(name: string): Promise<{ id: string; email: string }> {
     const email = this.email(name);
     const account = { email, password: this.password, email_confirm: true };
     const { data } = await this.admin.auth.admin.createUser(account);
-    const member = { company_id: await this.companyId(), user_id: data.user?.id };
-    await this.admin.from("company_members").insert(member).throwOnError();
+    return { id: data.user!.id, email };
+  }
+
+  /** Suma a alguien a esa empresa, sin pasar por la invitación. Devuelve su correo. */
+  async member(name: string): Promise<string> {
+    const { id, email } = await this.account(name);
+    const ids = `'${await this.companyId()}', '${id}'`;
+    sql(`insert into public.company_members (company_id, user_id) values (${ids})`);
     return email;
   }
 
@@ -91,7 +96,7 @@ export class World {
       const { data: stored } = await files.list(id);
       if (stored?.length) await files.remove(stored.map(({ name }) => `${id}/${name}`));
     }
-    await admin.from("companies").delete().like("name", mine).throwOnError();
+    sql(`delete from public.companies where name like '${mine}'`);
 
     const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
     for (const { id, email } of data.users) {

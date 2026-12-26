@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.activity import router as activity_router
 from app.companies import router as companies_router
 from app.config import app_env, get_settings
 from app.conversations import router as conversations_router
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.include_router(activity_router)
 app.include_router(companies_router)
 app.include_router(conversations_router)
 app.include_router(documents_router)

@@ -164,7 +164,7 @@ def test_a_file_not_saved_gives_back_its_quota_once(
         restart(db)
         raise RuntimeError("falla simulada")
 
-    files = SimpleNamespace(upload=restart_and_fail)
+    files = SimpleNamespace(upload=restart_and_fail, remove=db._remove)
     monkeypatch.setattr(db.storage, "from_", lambda _bucket: files)
     assert upload(client).status_code == 502
     assert (db.tables["documents"], db.used["documents"]) == ([], 0)

@@ -172,8 +172,8 @@ def _watch(lines: Iterable[bytes], part: Part, has_data: bool) -> Iterator[bytes
 def _needed_files(table: str, row: dict[str, str]) -> set[str]:
     if table == "storage.objects":
         return {row["name"]} if row["bucket_id"] == BUCKET else set()
-    # Uno que falló pudo no llegar a subirse. Si está, figura en la otra tabla.
-    return {row["storage_path"]} if row["status"] != "failed" else set()
+    # Uno que falló, o que todavía se está subiendo, puede no tenerlo. Si está, figura en la otra.
+    return {row["storage_path"]} if row["status"] not in ("failed", "uploading") else set()
 
 
 class Store:

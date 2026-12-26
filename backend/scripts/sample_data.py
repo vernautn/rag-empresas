@@ -2,6 +2,7 @@
 
 from io import BytesIO
 
+import psycopg
 from reportlab.pdfgen.canvas import Canvas
 from supabase import Client
 
@@ -95,17 +96,27 @@ DOCUMENTS = [
 ]
 
 
-def load(db: Client) -> None:
-    """Carga todo en una base recién creada."""
-    for company_id, name in COMPANIES.items():
-        db.table("companies").insert({"id": company_id, "name": name}).execute()
+def load(db: Client, database_url: str) -> None:
+    """Carga todo en una base recién creada.
+
+    Lo que la app hace solo con funciones que lo anotan en el registro, acá va directo a la base: así
+    los identificadores y las fechas son siempre iguales.
+    """
+    with psycopg.connect(database_url, autocommit=True) as sql:
+        _load(db, sql)
+
+
+def _load(db: Client, sql: psycopg.Connection) -> None:
+    for company in COMPANIES.items():
+        sql.execute("insert into public.companies (id, name) values (%s, %s)", company)
     for user_id, email, company_id, role in PEOPLE:
         db.auth.admin.create_user(
             {"id": user_id, "email": email, "password": PASSWORD, "email_confirm": True}
         )
-        db.table("company_members").insert(
-            {"company_id": company_id, "user_id": user_id, "role": role}
-        ).execute()
+        sql.execute(
+            "insert into public.company_members (company_id, user_id, role) values (%s, %s, %s)",
+            (company_id, user_id, role),
+        )
 
     folder = {"id": PRIVATE_FOLDER, "company_id": COMPANY_A, "name": "Dirección"}
     db.table("folders").insert(folder | {"restricted": True}).execute()
@@ -114,12 +125,12 @@ def load(db: Client) -> None:
     ).execute()
 
     for number, document in enumerate(DOCUMENTS, start=1):
-        _load_document(db, number, *document)
+        _load_document(db, sql, number, *document)
 
 
 def _load_document(
-    db: Client, number: int, company_id: str, user_id: str, folder_id: str | None, filename: str,
-    content: bytes,
+    db: Client, sql: psycopg.Connection, number: int, company_id: str, user_id: str,
+    folder_id: str | None, filename: str, content: bytes,
 ) -> None:
     document_id = f"{company_id[0]}0000000-0000-4000-8000-0000000000d{number}"
     mime_type = detect_type(filename, content)
@@ -133,8 +144,12 @@ def _load_document(
         "size_bytes": len(content),
         "storage_path": f"{company_id}/{document_id}.{EXTENSIONS[mime_type]}",
         "created_at": f"2026-12-01T12:0{number}:00Z",
+        "status": "pending",
     }
-    db.table("documents").insert(document).execute()
+    columns, values = ", ".join(document), ", ".join(["%s"] * len(document))
+    sql.execute(
+        f"insert into public.documents ({columns}) values ({values})", tuple(document.values())
+    )
     db.storage.from_(BUCKET).upload(
         document["storage_path"], content, {"content-type": mime_type}
     )

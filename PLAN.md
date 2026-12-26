@@ -254,16 +254,20 @@ Punta a punta:
 
 **Qué se anota:** subió, reemplazó, borró o movió un documento; creó la empresa, entró, salió o fue quitado; recibió o perdió el rol de administrador. De cada cosa: quién, qué, cuándo y, si se movió, de qué carpeta a cuál. Se guardan el correo y el nombre tal como eran en ese momento, para que se entienda aunque después se borren.
 
-- [ ] **T4.1 La tabla y sus funciones**
+- [x] **T4.1 La tabla y sus funciones**
   1. Subir, mover, borrar, aceptar una invitación, quitar a alguien y cambiar un rol pasan a ser funciones de la base que hacen el cambio **y** lo anotan juntos. Si no se puede anotar, el cambio no se hace.
   2. **Nadie lo puede editar ni borrar desde la app:** la clave del backend solo puede leerlo; escribir, solo esas funciones. Se comprueba intentando insertar, cambiar y borrar con esa clave.
   3. El backend pierde el permiso de borrar documentos y de tocar los miembros directamente, para que nadie se saltee el registro por error.
   4. Una acción que falla no queda anotada. Una que se hizo queda anotada una sola vez.
-- [ ] **T4.2 Consultarlo**
+  - Cambiar un rol todavía no existe: se anota en T3.1, junto con la función que lo hace. Reemplazar un documento, en T2.2.
+  - Un documento se anota recién cuando su archivo quedó guardado. Hasta entonces nadie lo ve en la lista.
+  - Borrar una empresa se lleva su registro. La app no puede borrar empresas: solo se hace desde el panel de Supabase.
+  - **Al pasar a producción**, esta migración y la API nueva van juntas: con una sola de las dos, no se puede subir ni borrar documentos.
+- [x] **T4.2 Consultarlo**
   1. `GET /companies/{id}/activity`, solo para administradores de esa empresa. Miembro: 403. Otra empresa: 404.
-  2. Del más nuevo al más viejo, por páginas, con filtro por persona y por tipo.
+  2. Del más nuevo al más viejo, por páginas, con filtro por persona y por tipo. Por persona trae lo que hizo y lo que le hicieron, también de quienes ya no están.
   3. Las horas se muestran en hora de Argentina.
-- [ ] **T4.3 Pantalla Actividad** en la barra lateral, solo para administradores. Frases claras: "ana@… movió Sueldos.xlsx de Sin carpeta a Privada". Aclara desde qué fecha hay registro.
+- [x] **T4.3 Pantalla Actividad** en la barra lateral, solo para administradores. Frases claras: "ana@… movió Sueldos.xlsx de Sin carpeta a Privada". Aclara desde qué fecha hay registro.
 
 Quien tenga acceso al panel de Supabase puede cambiar cualquier tabla, incluida esta. La garantía es "desde la app". Las copias de seguridad sirven para comparar.
 

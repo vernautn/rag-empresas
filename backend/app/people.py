@@ -87,17 +87,9 @@ def cancel_invitation(
 
 @router.delete("/companies/{company_id}/members/{user_id}", status_code=204)
 def remove_member(user_id: UUID, admin: AdminDep, supabase: SupabaseDep) -> None:
-    # Solo saca miembros comunes: así la empresa nunca se queda sin administrador.
-    removed = (
-        supabase.table("company_members")
-        .delete()
-        .eq("company_id", admin.company_id)
-        .eq("user_id", str(user_id))
-        .eq("role", "member")
-        .execute()
-        .data
-    )
-    if not removed:
+    person = {"p_company_id": admin.company_id, "p_user_id": str(user_id)}
+    removed = supabase.rpc("remove_member", person | {"p_actor_id": admin.user_id}).execute().data
+    if not removed:  # Tampoco si es administrador: así la empresa nunca se queda sin ninguno.
         raise HTTPException(404, "No se encontró a esa persona entre los miembros")
 
 

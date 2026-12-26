@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -29,4 +30,11 @@ export function testKeys(): { url: string; secretKey: string } {
     throw new Error("SUPABASE_URL tiene que ser de esta computadora. Revisá backend/.env.pruebas.");
   }
   return { url, secretKey };
+}
+
+/** Directo a la base de pruebas: la clave de la app no puede tocar empresas ni personas. */
+export function sql(query: string) {
+  const container = "supabase_db_rag-empresas-pruebas";
+  const psql = ["psql", "--username=postgres", "--quiet", "--set=ON_ERROR_STOP=1"];
+  execFileSync("docker", ["exec", "--interactive", container, ...psql], { input: query });
 }

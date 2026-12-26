@@ -44,7 +44,7 @@ def create() -> None:
     write_keys(status)
     config.get_settings.cache_clear()
     get_supabase.cache_clear()
-    load(get_supabase())
+    load(get_supabase(), status["DB_URL"])
     print("\nListo. Cómo prender la app de pruebas: ver README.md.")
     if config.get_settings().gemini_api_key.get_secret_value() == NO_GEMINI_KEY:
         print("Falta GEMINI_API_KEY en backend/.env.pruebas: sin ella no se puede preguntar.")

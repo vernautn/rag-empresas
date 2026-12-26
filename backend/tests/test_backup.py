@@ -195,7 +195,7 @@ def test_without_a_file_the_backup_is_not_valid(
 
 def test_a_failed_document_may_not_have_a_file(store: FakeStore, dump: list) -> None:
     """Si se cortó al subirlo, nunca va a estar: no puede frenar todas las copias."""
-    dump.append(dumped(("1.pdf", "failed")))
+    dump.append(dumped(("1.pdf", "failed"), ("2.pdf", "uploading")))
     backup.main()
     assert len(store.saved_inventories()) == 1
 

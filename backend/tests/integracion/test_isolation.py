@@ -32,6 +32,8 @@ ROUTES = {
         "conversation_id": 404,
         "exchange_id": 404,
     },
+    ("GET", COMPANY + "/activity"): {"company_id": 404, "person_id": 200},
+    ("GET", COMPANY + "/activity/summary"): {"company_id": 404},
     ("GET", COMPANY + "/documents"): {"company_id": 404},
     ("POST", COMPANY + "/documents"): {"company_id": 404, "folder_id": 404},
     ("PATCH", COMPANY + "/documents/{document_id}"): {
@@ -130,6 +132,7 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
     return {
         "company_id": company.id,
         "user_id": member.id,
+        "person_id": member.id,
         "user_ids": [member.id],
         "document_id": document,
         "document_ids": [document],

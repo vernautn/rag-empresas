@@ -124,8 +124,9 @@ def test_a_backup_made_while_working_is_restored_whole(
             " where relnamespace = 'public'::regnamespace"
         )
         assert set(restored.execute(rls)) == set(sql.execute(rls))
+        # A uno que justo se estaba subiendo, la app lo da por perdido al arrancar.
         orphans = (
-            "select count(*) from public.documents d where not exists"
+            "select count(*) from public.documents d where d.status <> 'uploading' and not exists"
             " (select from storage.objects o where o.name = d.storage_path)"
         )
         assert restored.execute(orphans).fetchone() == (0,)

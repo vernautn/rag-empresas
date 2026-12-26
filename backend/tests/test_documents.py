@@ -95,6 +95,30 @@ def test_storage_failure_leaves_no_document(client: TestClient, db: FakeSupabase
     assert db.tables["documents"] == []
 
 
+def test_what_could_not_be_recorded_is_not_uploaded(client: TestClient, db: FakeSupabase) -> None:
+    db.failures.add(("documents", "finish"))
+    assert upload(client, "a.txt", b"hola").status_code == 502
+    assert (db.tables["documents"], db.files, db.used["documents"]) == ([], {}, 0)
+
+
+def test_a_document_being_uploaded_is_not_there_yet(
+    client: TestClient, db: FakeSupabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, store = [], db._upload
+
+    def look(*arguments: object) -> None:
+        document_id = db.tables["documents"][0]["id"]
+        seen.append(client.get(URL_A, headers=AUTH_A).json())
+        url = f"{URL_A}/{document_id}"
+        seen.append(client.delete(url, headers=AUTH_A).status_code)
+        seen.append(client.patch(url, json={"folder_id": None}, headers=AUTH_A).status_code)
+        store(*arguments)
+
+    monkeypatch.setattr(db, "_upload", look)
+    assert upload(client, "a.txt", b"hola").json()["status"] == "pending"
+    assert seen == [[], 404, 404]
+
+
 def test_chunk_failure_marks_document_as_failed(
     client: TestClient, db: FakeSupabase
 ) -> None:
