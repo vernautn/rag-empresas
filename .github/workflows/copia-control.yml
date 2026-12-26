@@ -1,0 +1,43 @@
+# Avisa si la última copia tiene más de 36 horas. Va aparte de la copia, por si esa ni siquiera
+# arrancó: entonces no hay ninguna falla que avisar. No recibe las claves de Supabase.
+name: Control de las copias
+
+on:
+  schedule:
+    - cron: "13 21 * * *" # 18:13 en Argentina.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  controlar:
+    if: github.ref == 'refs/heads/main'
+    environment: copias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.14"
+      - name: Instalar las librerías
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/python -m pip install -r backend/requirements.txt
+
+      - name: Controlar
+        working-directory: backend
+        run: .venv/bin/python -m scripts.backup --controlar
+        env:
+          BACKUP_STORE_ENDPOINT: ${{ secrets.BACKUP_STORE_ENDPOINT }}
+          BACKUP_STORE_BUCKET: ${{ secrets.BACKUP_STORE_BUCKET }}
+          BACKUP_STORE_KEY_ID: ${{ secrets.BACKUP_STORE_KEY_ID }}
+          BACKUP_STORE_SECRET: ${{ secrets.BACKUP_STORE_SECRET }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}

@@ -166,15 +166,15 @@ Tareas:
   3. Después de restaurar se puede ingresar con la contraseña de siempre, ver los documentos, abrir una fuente y hacer una pregunta.
   4. Los permisos quedan iguales: ninguna tabla se lee con la clave pública.
   5. Con la clave equivocada, o con un archivo de la copia alterado, falla con un mensaje claro.
-- [ ] **T1.3 Que corra sola y avise**
+- [x] **T1.3 Que corra sola y avise** (`.github/workflows/copia*.yml`). Empieza a funcionar cuando esté en `main` y con las claves cargadas.
   1. Copia diaria, a una hora que no sea en punto (GitHub demora o descarta las de en punto).
   2. Una vez por mes, restaura la última copia en una base descartable y la comprueba.
   3. Si una copia falla, llega un correo de GitHub. Otra tarea, separada, controla que la última no tenga más de 36 horas, por si la copia ni siquiera arrancó.
   4. Conserva 30 diarias y 12 mensuales. Un archivo se elimina solo cuando ninguna copia conservada lo necesita.
   5. Las claves están en un entorno de GitHub que solo puede usar `main`. **La cuenta es la gratis, y en un repositorio privado esa no lo permite:** los flujos ya lo piden, pero para que valga hace falta GitHub Pro (ver T1.5).
   6. Un test lo controla en todos los flujos que usen claves: el entorno es obligatorio, los disparadores salen de una lista cerrada (nunca `pull_request`, `workflow_run` ni comentarios), ningún texto de afuera entra en un comando (tampoco en `script` ni `shell`), no hay herramientas sin versión fija y no se guarda la carpeta entera como archivo de GitHub.
-- [ ] **T1.4 Guía para una emergencia**: `docs/restaurar.md`, paso a paso para alguien no técnico, probada siguiéndola al pie de la letra en la base de prueba. Incluye lo que la copia **no** trae: ajustes del panel de Supabase y claves.
-- [ ] **T1.5 Primera copia real.** Con tu autorización y las claves cargadas por vos. Es la única tarea que lee producción. Antes hay que decidir dónde van las claves: con GitHub Pro (de pago), en el entorno `copias`, que solo usa `main`; con la cuenta gratis, como secretos del repositorio, que puede leer cualquiera que pueda subir cambios, en cualquier rama (hoy, solo vos). También hay que prender el acceso S3 en Supabase > Storage y usar la dirección **Session pooler** de la base: la directa no se alcanza desde GitHub en el plan gratis. Termina con una restauración comprobada en la base de prueba, que después se borra.
+- [x] **T1.4 Guía para una emergencia**: `docs/restaurar.md`, paso a paso para alguien no técnico, probada siguiéndola al pie de la letra en la base de prueba. Incluye lo que la copia **no** trae: ajustes del panel de Supabase y claves.
+- [ ] **T1.5 Primera copia real.** Con tu autorización y las claves cargadas por vos. Es la única tarea que lee producción. Antes hay que decidir dónde van las claves: con GitHub Pro (de pago), en el entorno `copias`, que solo usa `main`; con la cuenta gratis, como secretos del repositorio, que puede leer cualquiera que pueda subir cambios, en cualquier rama (hoy, solo vos). También hay que prender el acceso S3 en Supabase > Storage y usar la dirección **Session pooler** de la base: la directa no se alcanza desde GitHub en el plan gratis. Termina con una restauración comprobada en la base de prueba, que después se borra. Al terminar: correr a mano los tres flujos, y comprobar en el panel verdadero los nombres de botones que da `docs/restaurar.md` (pasos 3, 4 y 7), que es lo único de la guía que no se pudo probar sin un proyecto nuevo. El depósito tiene que quedar con el borrado bloqueado por 14 días, y hay que comprobar que la limpieza de copias viejas siga andando así.
 
 Punta a punta:
 

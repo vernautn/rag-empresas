@@ -116,21 +116,34 @@ Antes de publicarlo falta: HTTPS y un límite de pedidos por dirección IP delan
 
 ### Copias de seguridad
 
-`python -m scripts.backup`, desde `backend/`, copia la base y los archivos subidos a un depósito externo compatible con S3. **Todavía no corre sola ni copia los datos reales:** hoy se prueba únicamente con la base de pruebas.
+> ¿Se perdieron datos? Seguí [docs/restaurar.md](docs/restaurar.md), paso a paso.
+
+`python -m scripts.backup`, desde `backend/`, copia la base y los archivos subidos a un depósito externo compatible con S3. **Todavía no copia los datos reales:** hoy se prueba únicamente con la base de pruebas.
 
 - **Qué guarda:** toda la base (estructura, permisos, datos y usuarios, con sus contraseñas cifradas por Supabase) y cada archivo una sola vez, aunque esté en muchas copias.
 - **Cifrado:** todo se cifra antes de salir, también los nombres. Sin la clave, las copias no se pueden abrir y nadie la puede recuperar.
 - **Cuándo vale:** cada copia termina con un inventario, que es lo último que se guarda, después de volver a leer lo guardado. Sin inventario, la copia no vale. Si algo falla, el programa termina en error.
 - **Qué muestra:** cuántas filas y archivos copió, y cuántos MB bajó de Supabase, que en el plan gratis da 5 GB por mes. Nunca nombres de documentos ni claves.
+- **Cuánto se conserva:** la última copia de cada día, por 30 días, y la última de cada mes, por 12 meses. Al terminar cada una se borran las que sobran, y los archivos que ya no necesita ninguna. Lo guardado en los últimos 15 días no se borra nunca, así que conviene configurar el depósito para que bloquee el borrado durante 14: quien robe la clave no va a poder eliminarlo.
 - **Qué necesita:** Docker, `npm ci` en la raíz y estas variables, que se describen en `backend/scripts/backup_tools.py`: `BACKUP_SOURCE_*` (qué Supabase copiar), `BACKUP_STORE_*` (el depósito) y `BACKUP_PASSWORD` (la clave de cifrado).
 
-`python -m scripts.restore` devuelve una copia a un Supabase **vacío**: la última, o la de la fecha que se le diga. El destino va en las variables `RESTORE_*`; con `--probar` no hacen falta, porque usa uno descartable en esta computadora y lo borra al terminar.
+`python -m scripts.restore` devuelve una copia a un Supabase **vacío**: la última, o la de la fecha que se le diga. El destino va en las variables `RESTORE_*`, o en el archivo `backend/.env.restaurar`; con `--probar` no hacen falta, porque usa uno descartable en esta computadora y lo borra al terminar.
 
 - **Antes de tocar nada** comprueba la copia entera: si la clave es otra, o si falta o cambió algo, avisa y no sigue.
 - **Se niega** a restaurar sobre producción, y sobre cualquier base que ya tenga datos.
 - **Al terminar** vuelve a leer todo y lo compara con la copia: filas, archivos y permisos. Un Supabase nuevo le abre las tablas a la clave pública, así que primero cierra eso.
 
 Una copia nunca va al repositorio: un test falla si encuentra una.
+
+Tres flujos de GitHub las hacen solas. Empiezan a funcionar cuando estén en `main` y con sus claves cargadas; hasta entonces no corren.
+
+| Flujo | Cuándo | Qué hace |
+| --- | --- | --- |
+| Copia de seguridad | Todos los días, 3:37 | Hace la copia y borra las viejas |
+| Control de las copias | Todos los días, 18:13 | Falla si la última tiene más de 36 horas, por si la copia ni siquiera arrancó |
+| Prueba de restauración | El 2 de cada mes, 6:23 | Restaura la última en un Supabase descartable y la compara |
+
+Si uno falla, GitHub manda un correo a quien subió el horario. También se pueden correr a mano, desde Actions. Las claves se cargan en GitHub con los mismos nombres que las variables, y ninguna le llega a un flujo que no la necesita: lo controla `backend/tests/test_workflow.py`.
 
 ### Tests del backend
 

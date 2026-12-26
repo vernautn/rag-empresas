@@ -3,7 +3,7 @@
 import json
 import sys
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 import pytest
@@ -48,6 +48,8 @@ class FakeStore:
         self.saved: dict[str, bytes] = {}
         self.source: list[dict[str, bytes]] = [{}]  # Lo que hay en Supabase cada vez que se mira.
         self.hashed: list[str] = []
+        self.deleted: list[set[str]] = []
+        self.recent: set[str] = set()  # Lo que todavía no se puede borrar.
 
     def require_same_password(self) -> None:
         pass
@@ -74,6 +76,18 @@ class FakeStore:
 
     def inventories(self) -> dict[str, str]:
         return {name.split("/")[1]: name for name in self.saved if name.endswith(".json")}
+
+    def older_than(self, days: int) -> set[str]:
+        assert days > 14
+        return self.saved.keys() - self.recent
+
+    def read_inventories(self, names: set[str]) -> list[dict]:
+        return [json.loads(self.saved[name]) for name in names]
+
+    def delete(self, names: Iterable[str]) -> None:
+        self.deleted.append(set(names))
+        for name in names:
+            del self.saved[name]
 
     def saved_inventories(self) -> list[dict]:
         return [json.loads(self.saved[name]) for name in sorted(self.inventories().values())]
@@ -142,7 +156,7 @@ def test_the_next_backup_only_checks_what_is_new(
     backup.main()
 
     assert "archivos/2.pdf" in store.hashed and "archivos/1.pdf" not in store.hashed
-    assert first < set(store.saved)  # Nunca borra ni reemplaza.
+    assert first < set(store.saved)  # Ni borra ni reemplaza una que haya que conservar.
     assert [len(inventory["files"]) for inventory in store.saved_inventories()] == [1, 2]
     assert "2 archivos (1 agregados)" in capsys.readouterr().out
 
@@ -202,6 +216,109 @@ def test_something_saved_differently_is_not_valid(
     monkeypatch.setattr(store, "hashes", lambda names: dict.fromkeys(names, "otra"))
     assert "no es igual a lo que se leyó" in failure(capsys)
     assert store.saved_inventories() == []
+
+
+def add_backup(store: FakeStore, date: str, *files: str) -> None:
+    database = f"copias/{date}/datos.sql.gz"
+    store.saved |= {database: b"", **{f"archivos/{name}": b"" for name in files}}
+    inventory = {"database": {database: ""}, "files": {f"archivos/{name}": {} for name in files}}
+    store.saved[f"copias/{date}/inventario.json"] = json.dumps(inventory).encode()
+
+
+def test_after_a_year_the_right_ones_are_left(store: FakeStore) -> None:
+    """Una por día. Cada archivo nuevo dura 45 días en la empresa, y hay uno que está siempre."""
+    first = datetime(2025, 1, 1, 6, 37, tzinfo=UTC)
+    for day in range(500):
+        files = [f"{n}.pdf" for n in range(max(0, day - 45), day + 1)]
+        add_backup(store, (first + timedelta(days=day)).strftime(backup.DATE), "siempre.pdf", *files)
+        backup.prune()
+        for inventory in store.saved_inventories():
+            assert inventory["files"].keys() | inventory["database"].keys() <= store.saved.keys()
+    last = first + timedelta(days=499)  # 15 de mayo de 2026.
+    days = {(last - timedelta(days=n)).strftime(backup.DATE) for n in range(30)}
+    ends = "2025-06-30 2025-07-31 2025-08-31 2025-09-30 2025-10-31 2025-11-30 2025-12-31 2026-01-31"
+    ends = [*ends.split(), "2026-02-28", "2026-03-31"]  # La de abril y la de mayo ya están.
+    assert store.inventories().keys() == days | {f"{end}T063700Z" for end in ends}
+    needed = {name for inventory in store.saved_inventories() for name in inventory["files"]}
+    assert {name for name in store.saved if name.startswith("archivos/")} == needed
+    assert "archivos/0.pdf" not in store.saved
+
+
+def test_pruning_starts_with_the_inventories(
+    store: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup, "DAYS", 1)
+    monkeypatch.setattr(backup, "MONTHS", 1)
+    add_backup(store, "2026-01-01T063700Z", "vieja.pdf", "las-dos.pdf")
+    add_backup(store, "2026-01-02T063700Z", "las-dos.pdf")
+    store.saved |= {"copias/2026-01-01T010101Z/datos.sql.gz": b"a medias", "ajeno/x": b""}
+    assert backup.prune() == "Quedan 1 copias. Se borraron 1 viejas y 1 archivos sin uso."
+    assert store.deleted == [
+        {"copias/2026-01-01T063700Z/inventario.json"},
+        {
+            "copias/2026-01-01T063700Z/datos.sql.gz",
+            "copias/2026-01-01T010101Z/datos.sql.gz",
+            "archivos/vieja.pdf",
+        },
+    ]
+    assert "archivos/las-dos.pdf" in store.saved and "ajeno/x" in store.saved
+
+
+def test_what_is_recent_is_never_deleted(
+    store: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El depósito puede tener bloqueado borrarlo: intentarlo daría error todos los días."""
+    monkeypatch.setattr(backup, "DAYS", 1)
+    monkeypatch.setattr(backup, "MONTHS", 1)
+    add_backup(store, "2026-01-01T063700Z", "vieja.pdf")
+    store.saved["archivos/subido-y-borrado.pdf"] = b""
+    store.recent = set(store.saved)
+    add_backup(store, "2026-01-02T063700Z")
+    before = set(store.saved)
+    assert " 0 viejas y 0 archivos" in backup.prune()
+    assert store.saved.keys() == before
+
+    store.recent.clear()
+    assert " 1 viejas y 2 archivos" in backup.prune()
+
+
+@pytest.mark.parametrize("lost", ["archivos/1.pdf", "copias/2026-01-01T063700Z/datos.sql.gz"])
+def test_nothing_is_deleted_if_a_kept_one_is_broken(store: FakeStore, lost: str) -> None:
+    add_backup(store, "2026-01-01T063700Z", "1.pdf")
+    add_backup(store, "2026-01-02T063700Z")
+    store.saved["archivos/sin-uso.pdf"] = b""
+    del store.saved[lost]
+    with pytest.raises(backup_tools.BackupError, match="No se borró nada"):
+        backup.prune()
+    assert store.deleted == []
+
+
+def test_a_failed_prune_does_not_say_the_backup_is_bad(
+    store: FakeStore, dump: list, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    dump.append(dumped())
+    monkeypatch.setattr(store, "read_inventories", lambda _names: [])
+    with pytest.raises(SystemExit, match="La copia quedó bien, pero no se pudieron borrar"):
+        backup.main()
+    assert " lista: " in capsys.readouterr().out and len(store.inventories()) == 1
+
+
+def test_warns_when_the_last_backup_is_old(
+    store: FakeStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    for name in SETTINGS:
+        if name.startswith("BACKUP_SOURCE_"):  # No le hacen falta: no las recibe.
+            monkeypatch.delenv(name)
+    with pytest.raises(SystemExit, match="Las copias no están al día. No hay ninguna que valga."):
+        backup.main(["--controlar"])
+    now = datetime.now(UTC)
+    add_backup(store, (now - timedelta(hours=50)).strftime(backup.DATE))
+    store.saved[f"copias/{now.strftime(backup.DATE)}/datos.sql.gz"] = b"a medias"
+    with pytest.raises(SystemExit, match="La última que vale es de hace 50 horas."):
+        backup.main(["--controlar"])
+    add_backup(store, (now - timedelta(hours=35)).strftime(backup.DATE))
+    backup.main(["--controlar"])
+    assert capsys.readouterr().out == "La última copia es de hace 35 horas. En total hay 2.\n"
 
 
 def test_missing_settings_are_named_without_showing_the_others(

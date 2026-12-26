@@ -1,0 +1,55 @@
+# La copia de seguridad de cada día. Usa claves: qué puede hacer y qué no lo controla
+# backend/tests/test_workflow.py. GitHub solo corre los horarios de la rama main.
+name: Copia de seguridad
+
+on:
+  schedule:
+    - cron: "37 6 * * *" # 3:37 en Argentina. En punto, GitHub demora o descarta.
+  workflow_dispatch: # También a mano, desde la página de GitHub.
+
+concurrency:
+  group: copias # Nunca a la vez que una restauración: la copia borra las viejas.
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  copiar:
+    if: github.ref == 'refs/heads/main'
+    environment: copias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.14"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0"
+      - name: Instalar las librerías
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/python -m pip install -r backend/requirements.txt
+          npm ci
+
+      - name: Copiar y borrar las viejas
+        working-directory: backend
+        run: .venv/bin/python -m scripts.backup
+        env:
+          BACKUP_SOURCE_DATABASE_URL: ${{ secrets.BACKUP_SOURCE_DATABASE_URL }}
+          BACKUP_SOURCE_FILES_ENDPOINT: ${{ secrets.BACKUP_SOURCE_FILES_ENDPOINT }}
+          BACKUP_SOURCE_FILES_REGION: ${{ secrets.BACKUP_SOURCE_FILES_REGION }}
+          BACKUP_SOURCE_FILES_KEY_ID: ${{ secrets.BACKUP_SOURCE_FILES_KEY_ID }}
+          BACKUP_SOURCE_FILES_SECRET: ${{ secrets.BACKUP_SOURCE_FILES_SECRET }}
+          BACKUP_STORE_ENDPOINT: ${{ secrets.BACKUP_STORE_ENDPOINT }}
+          BACKUP_STORE_BUCKET: ${{ secrets.BACKUP_STORE_BUCKET }}
+          BACKUP_STORE_KEY_ID: ${{ secrets.BACKUP_STORE_KEY_ID }}
+          BACKUP_STORE_SECRET: ${{ secrets.BACKUP_STORE_SECRET }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}

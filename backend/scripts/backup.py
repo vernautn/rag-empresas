@@ -1,15 +1,18 @@
 """Copia de seguridad: la base y los archivos, cifrados antes de salir de esta computadora.
 
-    python -m scripts.backup
+    python -m scripts.backup               Hace una y borra las viejas.
+    python -m scripts.backup --controlar   Solo mira que la última sea reciente.
 
 Lee las variables de entorno `BACKUP_SOURCE_*` (qué Supabase) y las del depósito, `BACKUP_STORE_*` y
-`BACKUP_PASSWORD`. Qué guarda y dónde: ver `backup_tools.py`.
+`BACKUP_PASSWORD`. Para controlar alcanzan las del depósito. Qué guarda y dónde: `backup_tools.py`.
 """
 
+import argparse
 import json
+import sys
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import chain
@@ -28,10 +31,22 @@ from scripts.backup_tools import (
 
 ATTEMPTS = 3
 WAIT_SECONDS = 20
+DATE = "%Y-%m-%dT%H%M%SZ"  # En UTC, y ordenadas como texto quedan ordenadas por fecha.
+DAYS, MONTHS = 30, 12  # Cuántas se conservan: la última de cada día y la última de cada mes.
+# Lo más nuevo no se borra nunca: el depósito puede tener bloqueado borrarlo durante 14 días, para
+# que quien robe la clave no se quede con todas las copias.
+LOCKED_DAYS = 15
+MAX_HOURS = 36
 
 
-def main() -> None:
+def main(arguments: Sequence[str] = ()) -> None:
+    parser = argparse.ArgumentParser(description="Hace una copia de seguridad.")
+    parser.add_argument("--controlar", action="store_true", help="solo mira que haya una reciente")
+    if parser.parse_args(arguments).controlar:
+        report("Las copias no están al día.", check_age)
+        return
     report("La copia falló y no vale.", make_backup)
+    report("La copia quedó bien, pero no se pudieron borrar las viejas.", prune)
 
 
 def make_backup() -> str:
@@ -47,7 +62,7 @@ def make_backup() -> str:
     for attempt in range(ATTEMPTS):
         if attempt:
             time.sleep(WAIT_SECONDS)
-        date = f"{datetime.now(UTC):%Y-%m-%dT%H%M%SZ}"
+        date = datetime.now(UTC).strftime(DATE)
         database, parts = save_database(supabase, store, date)
         count, size = store.add_files()
         added += count
@@ -70,11 +85,47 @@ def make_backup() -> str:
     files |= {name: {"size": sizes[name], "sha256": hashes[name]} for name in new}
     rows = {table: count for part in parts for table, count in part.rows.items()}
     inventory = {"database": database, "rows": rows, "files": files}
-    store.save(f"copias/{date}/{INVENTORY}", [json.dumps(inventory, sort_keys=True).encode()])
+    store.save(f"copias/{date}/{INVENTORY}", [json.dumps(inventory).encode() + b"\n"])
     return (
         f"Copia {date} lista: {sum(rows.values())} filas de {len(rows)} tablas, y {len(files)}"
         f" archivos ({added} agregados). Se bajaron {downloaded / 1_000_000:.1f} MB de Supabase."
     )
+
+
+def prune() -> str:
+    """Borra las copias que ya no toca conservar, y los archivos que ninguna otra necesita."""
+    store = Store(read_settings(Depot, "BACKUP_"))
+    valid = store.inventories()
+    by_day, by_month = ({date[:length]: date for date in sorted(valid)} for length in (10, 7))
+    kept = {*list(by_day.values())[-DAYS:], *list(by_month.values())[-MONTHS:]}
+    removable = store.older_than(LOCKED_DAYS)
+    kept |= {date for date, inventory in valid.items() if inventory not in removable}
+    needed = {valid[date] for date in kept}
+    inventories = store.read_inventories(needed)
+    needed |= {name for i in inventories for part in ("database", "files") for name in i[part]}
+    stored = store.sizes().keys()
+    if len(inventories) != len(kept) or not needed <= stored:
+        raise BackupError("A alguna de las que quedan le falta algo. No se borró nada.")
+    # Primero los inventarios: si esto se corta en el medio, ninguna a medias parece buena.
+    store.delete([valid[date] for date in valid.keys() - kept])
+    extra = {n for n in removable - needed if n.startswith(("archivos/", "copias/"))}
+    store.delete(extra - set(valid.values()))
+    files = sum(name.startswith("archivos/") for name in extra)
+    old = len(valid) - len(kept)
+    return f"Quedan {len(kept)} copias. Se borraron {old} viejas y {files} archivos sin uso."
+
+
+def check_age() -> str:
+    store = Store(read_settings(Depot, "BACKUP_"))
+    store.require_same_password()
+    valid = store.inventories()
+    if not valid:
+        raise BackupError("No hay ninguna que valga.")
+    age = datetime.now(UTC) - datetime.strptime(max(valid), DATE).replace(tzinfo=UTC)
+    hours = round(age.total_seconds() / 3600)
+    if hours > MAX_HOURS:
+        raise BackupError(f"La última que vale es de hace {hours} horas.")
+    return f"La última copia es de hace {hours} horas. En total hay {len(valid)}."
 
 
 def save_database(supabase: Supabase, store: Store, date: str) -> tuple[dict[str, str], list[Part]]:
@@ -99,4 +150,4 @@ def save_database(supabase: Supabase, store: Store, date: str) -> tuple[dict[str
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

@@ -2,15 +2,17 @@
 
 import gzip
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
 from app.config import PRODUCTION_PROJECT
 from scripts import backup_tools, restore
-from scripts.backup_tools import DUMPS
+from scripts.backup_tools import DUMPS, ROOT
 
 DATE = "2026-01-02T030405Z"
 DEPOT = {
@@ -54,14 +56,18 @@ class FakeStore:
     def hashes(self, names: list[str], _remote: str = "") -> dict[str, str]:
         return {n: sha256(self.saved[n]).hexdigest() for n in names if n in self.saved}
 
+    def require_supabase_files(self) -> None:
+        pass
+
     def restore_files(self, names: dict) -> None:
         self.restored += names
 
 
 @pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> FakeStore:
+def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeStore:
     for name, value in (DEPOT | DESTINATION).items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(restore, "SETTINGS", tmp_path / ".env.restaurar")
     store = FakeStore()
     monkeypatch.setattr(restore, "Store", lambda *_settings: store)
     return store
@@ -99,6 +105,26 @@ def test_restores_the_latest_with_the_defaults_closed_first(
     assert capsys.readouterr().out == (
         f"Copia {DATE} restaurada y comprobada: 1 filas de 1 tablas, y 1 archivos.\n"
     )
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_the_settings_can_be_in_a_file(
+    store: FakeStore, queries: list[bytes], monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    """Con el bloque de la guía, tal como está ahí."""
+    guide = (ROOT / "docs" / "restaurar.md").read_text(encoding="utf-8")
+    [block] = re.findall(r"```ini\n(.+?)```", guide, re.DOTALL)
+    names = re.findall(r"^(\w+)=$", block, re.MULTILINE)
+    assert set(names) == (DEPOT | DESTINATION).keys()
+    for name in names:
+        monkeypatch.delenv(name)
+    restore.SETTINGS.write_text(block, encoding=encoding)
+    assert "RESTORE" not in failure() and queries == []  # Vacío, pide primero los del depósito.
+    for name, value in (DEPOT | DESTINATION).items():
+        block = block.replace(f"{name}=\n", f"{name}={value}\n")
+    restore.SETTINGS.write_text(block, encoding=encoding)
+    restore.main([])
+    assert len(queries) == 2
 
 
 @pytest.mark.parametrize(
@@ -181,6 +207,8 @@ def test_can_try_it_in_a_throwaway_one(
         steps.append("borrar")
 
     monkeypatch.setattr(restore, "throwaway_supabase", throwaway)
+    assert "No hay una copia de esa fecha" in failure("2026-01-01", "--probar")
+    assert steps == []  # Tarda un minuto: antes se fija en la copia.
     restore.main(["--probar"])
     assert steps == ["crear", "borrar"] and len(queries) == 2
     assert "restaurada y comprobada" in capsys.readouterr().out

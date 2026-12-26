@@ -5,8 +5,9 @@
     python -m scripts.restore --probar             En uno descartable de esta computadora, que se
                                                    borra al terminar.
 
-Lee las variables de entorno del depósito, `BACKUP_STORE_*` y `BACKUP_PASSWORD`, y las `RESTORE_*`,
-que dicen en qué Supabase restaurar. Con `--probar`, esas no hacen falta.
+Lee del archivo `backend/.env.restaurar`, o de variables de entorno, los datos del depósito,
+`BACKUP_STORE_*` y `BACKUP_PASSWORD`, y los `RESTORE_*`, que dicen en qué Supabase restaurar. Con
+`--probar`, esos no hacen falta. Para una emergencia, ver `docs/restaurar.md`.
 """
 
 import argparse
@@ -16,10 +17,12 @@ import zlib
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from hashlib import sha256
+from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from app.config import PRODUCTION_PROJECT
+from app.config import BACKEND, PRODUCTION_PROJECT
 from app.documents import BUCKET
 from scripts.backup_tools import (
     DUMPS,
@@ -39,6 +42,7 @@ from scripts.local_env import throwaway_supabase
 POSTGRES = (
     "postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 )
+SETTINGS = BACKEND / ".env.restaurar"
 # Un Supabase nuevo le da a la clave pública acceso a todo lo que se cree, y la copia no se lo saca:
 # solo dice a quién dárselo. Sin esto, después de restaurar cualquiera podría leer las tablas.
 CLOSE = "".join(
@@ -63,48 +67,63 @@ def main(arguments: list[str] | None = None) -> None:
     chosen = parser.parse_args(arguments)
 
     def run() -> str:
-        depot = read_settings(Depot, "BACKUP_")
-        if not chosen.probar:
-            return restore(depot, read_settings(Supabase, "RESTORE_"), chosen.date)
-        with throwaway_supabase() as supabase:
-            return restore(depot, supabase, chosen.date)
+        depot = read_settings(Depot, "BACKUP_", SETTINGS)
+        if chosen.probar:
+            place = throwaway_supabase()
+        else:
+            place = nullcontext(read_destination())
+        # Hasta comprobar la copia entera, no se crea ni se toca nada.
+        copy = open_copy(Store(depot), chosen.date)
+        with place as supabase:
+            return restore(copy, supabase, Store(depot, supabase))
 
     report("La restauración falló.", run)
 
 
-def restore(depot: Depot, supabase: Supabase, date: str | None = None) -> str:
-    """Devuelve el resumen. Hasta comprobar la copia entera, no toca el destino."""
+def read_destination() -> Supabase:
+    supabase = read_settings(Supabase, "RESTORE_", SETTINGS)
     addresses = supabase.database_url.get_secret_value() + supabase.files_endpoint
     if PRODUCTION_PROJECT in unquote(addresses).lower():
         raise BackupError("Eso es producción: ahí no se restaura. Usá un proyecto nuevo.")
-    store = Store(depot, supabase)
-    store.require_same_password()
-    date, inventory, parts = open_copy(store, date)
-    require_empty(supabase)
+    return supabase
 
-    load = b"".join([CLOSE, *parts.values()])
+
+class Copy(NamedTuple):
+    date: str
+    inventory: dict
+    parts: dict[str, bytes]  # De la base, por nombre.
+
+
+def restore(copy: Copy, supabase: Supabase, store: Store) -> str:
+    """Devuelve el resumen."""
+    require_empty(supabase)
+    store.require_supabase_files()  # Después de cargar la base, habría que empezar con otra.
+    load = b"".join([CLOSE, *copy.parts.values()])
     psql(supabase, "No se pudo cargar la base, y quedó vacía", "--single-transaction", sql=load)
-    files = {name.removeprefix("archivos/"): file for name, file in inventory["files"].items()}
+    saved = copy.inventory["files"].items()
+    files = {name.removeprefix("archivos/"): file["sha256"] for name, file in saved}
     store.restore_files(files)
 
-    different = differences(supabase, store, inventory["rows"], files, parts["estructura"])
+    rows = copy.inventory["rows"]
+    different = differences(supabase, store, rows, files, copy.parts["estructura"])
     if different:
         raise BackupError(f"No quedó igual a la copia: {', '.join(different)}. No uses esa base.")
-    rows = inventory["rows"].values()
     return (
-        f"Copia {date} restaurada y comprobada: {sum(rows)} filas de {len(rows)} tablas, y"
-        f" {len(files)} archivos."
+        f"Copia {copy.date} restaurada y comprobada: {sum(rows.values())} filas de {len(rows)}"
+        f" tablas, y {len(files)} archivos."
     )
 
 
-def open_copy(store: Store, date: str | None) -> tuple[str, dict, dict[str, bytes]]:
-    """La fecha, el inventario y las partes de la base, si está todo y nadie lo cambió."""
+def open_copy(store: Store, date: str | None) -> Copy:
+    """La de esa fecha o la última, si está todo y nadie lo cambió."""
+    store.require_same_password()
     valid = store.inventories()
     if not valid:
         raise BackupError("En el depósito no hay ninguna copia que valga.")
     date = date or max(valid)
     if date not in valid:
-        raise BackupError(f"No hay una copia de esa fecha. Las últimas: {last(valid)}.")
+        last = ", ".join(sorted(valid, reverse=True)[:5])
+        raise BackupError(f"No hay una copia de esa fecha. Las últimas: {last}.")
     inventory = json.loads(store.read(valid[date]))
     with ThreadPoolExecutor() as pool:
         contents = pool.map(store.read, [f"copias/{date}/{name}.sql.gz" for name in DUMPS])
@@ -113,11 +132,8 @@ def open_copy(store: Store, date: str | None) -> tuple[str, dict, dict[str, byte
     hashes = {name: file["sha256"] for name, file in inventory["files"].items()}
     if found != inventory["database"] or store.hashes(hashes) != hashes:
         raise BackupError("La copia está incompleta o alterada. No se restauró nada.")
-    return date, inventory, {name: zlib.decompress(part, wbits=31) for name, part in packed.items()}
-
-
-def last(dates: dict[str, str]) -> str:
-    return ", ".join(sorted(dates, reverse=True)[:5])
+    parts = {name: zlib.decompress(part, wbits=31) for name, part in packed.items()}
+    return Copy(date, inventory, parts)
 
 
 def require_empty(supabase: Supabase) -> None:
@@ -143,7 +159,7 @@ def psql(supabase: Supabase, problem: str, *options: str, sql: bytes) -> bytes:
 
 
 def differences(
-    supabase: Supabase, store: Store, rows: dict[str, int], files: dict[str, dict], structure: bytes
+    supabase: Supabase, store: Store, rows: dict[str, int], files: dict[str, str], structure: bytes
 ) -> list[str]:
     """En qué no coincide lo restaurado con la copia. Se vuelve a leer todo del destino."""
 
@@ -153,12 +169,11 @@ def differences(
     restored = read_database(supabase, read)
     found = {table: count for *_, part in restored for table, count in part.rows.items()}
     [now] = [content for name, content, _ in restored if name == "estructura"]
-    hashes = {name: file["sha256"] for name, file in files.items()}
     equal = {
         # Un Supabase más nuevo puede traer tablas propias que no estaban: vacías, no cuentan.
         "las filas": Counter(found) == Counter(rows),
         "los permisos": permissions(now) == permissions(structure),
-        "los archivos": store.hashes(hashes, f"supabase:{BUCKET}") == hashes,
+        "los archivos": store.hashes(files, f"supabase:{BUCKET}") == files,
     }
     return [what for what, is_equal in equal.items() if not is_equal]
 

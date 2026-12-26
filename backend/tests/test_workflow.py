@@ -4,7 +4,7 @@ import gzip
 import re
 import subprocess
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -31,8 +31,9 @@ REAL_KEYS = re.compile(
     rb"|eyJ[\w-]+\.eyJ[\w-]+\.|-BEGIN [A-Z ]*PRIVATE KEY-"
     rb"|\bK00\d[\w+/]{27}\b"  # Backblaze
     # Las demás no se reconocen solas: se mira qué nombre tienen al lado.
-    rb"|(?i:access_key(_id)?|application_key|(backup|crypt|cifrado)_\w*(password|secret|key_id)"
-    rb"|pgpassword|db_password|\bpassword2?(?= = ))[\"']?\s*[=:]\s*[\"']?[\w+/=-]{20}"
+    rb"|(?i:access_key(_id)?|application_key|(backup|restore|crypt|cifrado)_\w*(password|secret|key_id)"
+    rb"|pgpassword|db_password|\bpassword2?(?= = ))[\"']?\s*[=:]\s*[\"']?"
+    rb"(?!(?-i:[A-Z_]+)=)[\w+/=-]{20}"  # Salvo que esté vacía y abajo empiece otra.
 )
 # Lo que guarda scripts/backup.py, cifrado o no.
 A_BACKUP = re.compile(rb'^RCLONE\0\0|^COPY "\w+"\."\w+" \(.+\) FROM stdin;', re.MULTILINE)
@@ -136,6 +137,126 @@ def test_no_workflow_lets_others_in(text: str) -> None:
         assert "${{" not in step.get("run", "")
 
 
+INSTALL = (
+    "python -m venv backend/.venv",
+    "backend/.venv/bin/python -m pip install -r backend/requirements.txt",
+)
+DEPOT = {f"BACKUP_STORE_{name}" for name in ("ENDPOINT", "BUCKET", "KEY_ID", "SECRET")} | {
+    "BACKUP_PASSWORD"
+}
+SOURCE = {"BACKUP_SOURCE_DATABASE_URL"} | {
+    f"BACKUP_SOURCE_FILES_{name}" for name in ("ENDPOINT", "REGION", "KEY_ID", "SECRET")
+}
+# Los que usan claves: qué corre cada uno, y cuáles recibe. Los demás no pueden usar ninguna.
+WITH_KEYS = {
+    "copia.yml": ((*INSTALL, "npm ci", ".venv/bin/python -m scripts.backup"), DEPOT | SOURCE),
+    "copia-control.yml": ((*INSTALL, ".venv/bin/python -m scripts.backup --controlar"), DEPOT),
+    "copia-restaurar.yml": (
+        (*INSTALL, "npm ci", ".venv/bin/python -m scripts.restore --probar"),
+        DEPOT,
+    ),
+}
+
+
+def texts(part: object, *path: str) -> Iterator[tuple[tuple[str, ...], str]]:
+    """Cada texto del archivo, con el camino hasta él."""
+    if isinstance(part, str):
+        yield path, part
+    elif isinstance(part, dict):
+        for key, value in part.items():
+            yield path, key
+            yield from texts(value, *path, key)
+    else:
+        for position, value in enumerate(part):
+            yield from texts(value, *path, str(position))
+
+
+def dangers(text: str, commands: tuple[str, ...], keys: set[str]) -> list[str]:
+    """Por dónde podrían salir las claves de un flujo que las usa."""
+    workflow = yaml.load(text, yaml.BaseLoader)
+    [job] = workflow["jobs"].values()
+    steps, on = job["steps"], workflow["on"]
+    # Las llaves dobles son lo único que trae algo de afuera, y solo pueden traer una clave.
+    outside = [(path, value) for path, value in texts(workflow) if "${{" in value]
+    received = {path[-1]: value for path, value in outside if path[3:4] and path[4:5] == ("env",)}
+    uses = {step["uses"].split("@")[0] for step in steps if "uses" in step}
+    minutes = [entry["cron"].split()[0] for entry in on["schedule"]]
+    checks = {
+        "entorno": job.get("environment") == "copias",
+        "rama": job["if"] == "github.ref == 'refs/heads/main'",
+        "disparadores": set(on) == {"schedule", "workflow_dispatch"}
+        and on["workflow_dispatch"] == "",
+        "en punto": all(minute.isdigit() and int(minute) % 15 for minute in minutes),
+        "comandos": commands == tuple(
+            line for step in steps for line in step.get("run", "").splitlines()
+        ),
+        "textos de afuera": len(outside) == len(received)
+        and received == {name: f"${{{{ secrets.{name} }}}}" for name in keys},
+        "herramientas": uses <= {"actions/checkout", "actions/setup-python", "actions/setup-node"},
+        "opciones": {key for step in steps for key in step}
+        <= {"name", "uses", "with", "run", "working-directory", "env"},
+        "del trabajo": set(job) == {"if", "environment", "runs-on", "timeout-minutes", "steps"},
+        "del flujo": set(workflow) - {"concurrency"}
+        == {"name", "on", "permissions", "defaults", "jobs"},
+        "consola": workflow["defaults"] == {"run": {"shell": "bash"}},
+        "permisos": workflow["permissions"] == {"contents": "read"},
+        "versiones": re.fullmatch(r"ubuntu-\d\d\.\d\d", job["runs-on"])
+        and all(
+            re.fullmatch(r"\d+\.\d+\.\d+", value)
+            for step in steps
+            for name, value in step.get("with", {}).items()
+            if name != "persist-credentials"
+        ),
+    }
+    return [name for name, is_right in checks.items() if not is_right]
+
+
+def test_only_the_backups_use_keys() -> None:
+    for name, text in WORKFLOWS.items():
+        if name in WITH_KEYS:
+            assert dangers(text, *WITH_KEYS[name]) == []
+        else:
+            assert not re.search(r"secrets|environment", text, re.IGNORECASE)
+    assert WITH_KEYS.keys() <= WORKFLOWS.keys()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "danger"),
+    [
+        ("    environment: copias\n", "", "entorno"),
+        ("environment: copias", "environment: otro", "entorno"),
+        ("refs/heads/main", "refs/heads/otra", "rama"),
+        ("  workflow_dispatch:", "  pull_request:\n  workflow_dispatch:", "disparadores"),
+        ("  workflow_dispatch:", "  workflow_run:\n  workflow_dispatch:", "disparadores"),
+        ("  workflow_dispatch:", "  issue_comment:\n  workflow_dispatch:", "disparadores"),
+        ("  workflow_dispatch:", "  push:\n  workflow_dispatch:", "disparadores"),
+        ("workflow_dispatch:", "workflow_dispatch:\n    inputs: {a: {}}", "disparadores"),
+        ("37 6", "0 6", "en punto"),
+        ("scripts.backup\n", "scripts.backup ${{ github.actor }}\n", "comandos"),
+        ("npm ci\n", "npm ci\n          npx cualquiera\n", "comandos"),
+        ("shell: bash", "shell: ${{ github.actor }}", "textos de afuera"),
+        ('"24.21.0"', "${{ github.actor }}", "textos de afuera"),
+        ("BACKUP_PASSWORD: ${{ secrets.", "OTRA: ${{ secrets.", "textos de afuera"),
+        ("${{ secrets.BACKUP_PASSWORD }}", "${{ toJSON(secrets) }}", "textos de afuera"),
+        ("jobs:", "env:\n  A: ${{ secrets.BACKUP_PASSWORD }}\njobs:", "textos de afuera"),
+        ("jobs:", "env:\n  BASH_ENV: algo\njobs:", "del flujo"),
+        ("actions/setup-node", "actions/github-script", "herramientas"),
+        ("actions/setup-node", "actions/upload-artifact", "herramientas"),
+        ("actions/setup-node", "otro/setup-node", "herramientas"),
+        ("        run: .venv", "        shell: python\n        run: .venv", "opciones"),
+        ("        run: .venv", "        continue-on-error: true\n        run: .venv", "opciones"),
+        ("    timeout-minutes", "    container: otra\n    timeout-minutes", "del trabajo"),
+        ("contents: read", "contents: write", "permisos"),
+        ("ubuntu-24.04", "ubuntu-latest", "versiones"),
+        ('"24.21.0"', '"24"', "versiones"),
+    ],
+)
+def test_what_could_leak_a_key_is_noticed(old: str, new: str, danger: str) -> None:
+    text = WORKFLOWS["copia.yml"]
+    assert old in text
+    assert danger in dangers(text.replace(old, new), *WITH_KEYS["copia.yml"])
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
 @pytest.mark.parametrize(
     "parts",  # Separadas, para que este archivo no parezca tener una.
@@ -153,7 +274,8 @@ def test_no_workflow_lets_others_in(text: str) -> None:
         ("-----BEGIN RSA ", "PRIVATE KEY-----"),
         ("K005", "x" * 27),
         ("BACKUP_STORE_SECRET", "=", "0a" * 32),
-        ("BACKUP_SOURCE_KEY_ID", ": ", "0a" * 16),
+        ("BACKUP_SOURCE_FILES_KEY_ID", ": ", "0a" * 16),
+        ("RESTORE_FILES_SECRET", "=", "0a" * 32),
         ('"BACKUP_PASSWORD"', ': "', "x" * 32, '"'),
         ("RCLONE_CONFIG_CIFRADO_PASSWORD", "=", "x" * 40),
         ("secret_access_key", " = ", "0a" * 32),
@@ -164,6 +286,13 @@ def test_no_workflow_lets_others_in(text: str) -> None:
 )
 def test_a_key_is_noticed(parts: tuple[str, ...], encoding: str) -> None:
     assert has_a_key(f'clave = "{"".join(parts)}"\n'.encode(encoding))
+
+
+def test_an_empty_template_is_not_a_key() -> None:
+    template = "BACKUP_STORE_KEY_ID=\nBACKUP_STORE_SECRET=\nBACKUP_PASSWORD=\n"
+    assert not has_a_key(template.encode())
+    for name in template.split():  # Con cualquiera de las tres completa, sí.
+        assert has_a_key(template.replace(name, name + "x" * 32).encode())
 
 
 @pytest.mark.parametrize("pack", [bytes, gzip.compress], ids=["suelta", "comprimida"])

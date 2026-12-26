@@ -34,6 +34,14 @@ cross join (values ('anon'), ('authenticated')) r (name)
 where n.nspname in ('public', 'private') and has_function_privilege(r.name, p.oid, 'execute')
 """
 
+OUTSIDE = """
+select tgrelid::regclass::text, tgname from pg_trigger
+join pg_class c on c.oid = tgrelid
+where not tgisinternal and c.relnamespace in ('auth'::regnamespace, 'storage'::regnamespace)
+union all
+select tablename, policyname from pg_policies where schemaname in ('auth', 'storage')
+"""
+
 
 @pytest.fixture(scope="module")
 def store() -> Iterator[Store]:
@@ -98,6 +106,9 @@ def test_a_backup_made_while_working_is_restored_whole(
     with monkeypatch.context() as changed:
         changed.setenv("BACKUP_PASSWORD", "otra clave, que no es la de estas copias")
         assert "no se abre con esta clave" in failure()
+        changed.undo()
+        changed.setenv("RESTORE_FILES_SECRET", "otra")
+        assert "archivos de Supabase: no aceptó las claves." in failure()
 
     restore.main([])
     output = capfd.readouterr().out
@@ -106,6 +117,8 @@ def test_a_backup_made_while_working_is_restored_whole(
 
     with psycopg.connect(empty.database_url.get_secret_value(), autocommit=True) as restored:
         assert set(restored.execute(OPEN)) == set(sql.execute(OPEN))
+        # Lo que la app ponga sobre las tablas de Supabase no viaja en la copia: que no haya nada.
+        assert set(restored.execute(OUTSIDE)) == set(sql.execute(OUTSIDE))
         rls = (
             "select relname, relrowsecurity from pg_class"
             " where relnamespace = 'public'::regnamespace"

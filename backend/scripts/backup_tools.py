@@ -69,7 +69,7 @@ class BackupError(Exception):
 
 class SafeSettings(BaseSettings):
     # Sin mostrar lo recibido: el error de un dato que falta incluiría los demás.
-    model_config = SettingsConfigDict(hide_input_in_errors=True)
+    model_config = SettingsConfigDict(hide_input_in_errors=True, extra="ignore")
 
 
 class Supabase(SafeSettings):
@@ -91,10 +91,11 @@ class Depot(SafeSettings):
     password: SecretStr = Field(min_length=32)
 
 
-def read_settings[T: SafeSettings](kind: type[T], prefix: str) -> T:
-    """De las variables de entorno que empiezan así."""
+def read_settings[T: SafeSettings](kind: type[T], prefix: str, file: Path | None = None) -> T:
+    """De las variables de entorno que empiezan así o, si no están, de ese archivo."""
     try:
-        return kind(_env_prefix=prefix)
+        # "sig": el Bloc de notas puede agregar una marca invisible al principio.
+        return kind(_env_prefix=prefix, _env_file=file, _env_file_encoding="utf-8-sig")
     except ValidationError as error:
         names = ", ".join(sorted(f"{prefix}{e['loc'][0]}".upper() for e in error.errors()))
         raise BackupError(f"Faltan datos, o no sirven: {names}.") from None
@@ -178,17 +179,20 @@ def _needed_files(table: str, row: dict[str, str]) -> set[str]:
 class Store:
     """El depósito, a través de rclone: lo que entra se cifra y lo que sale se descifra."""
 
-    def __init__(self, depot: Depot, supabase: Supabase) -> None:
+    def __init__(self, depot: Depot, supabase: Supabase | None = None) -> None:
+        """`supabase` hace falta solo para copiar o restaurar archivos."""
         self._bucket = f"deposito:{depot.store_bucket}"
         self._env = _s3(
-            "SUPABASE",
-            supabase.files_endpoint,
-            supabase.files_region,
-            supabase.files_key_id,
-            supabase.files_secret,
-        ) | _s3(
             "DEPOSITO", depot.store_endpoint, "auto", depot.store_key_id, depot.store_secret
         )
+        if supabase:
+            self._env |= _s3(
+                "SUPABASE",
+                supabase.files_endpoint,
+                supabase.files_region,
+                supabase.files_key_id,
+                supabase.files_secret,
+            )
         # rclone la pide disimulada. No la protege: es solo el formato en que la lee.
         password = depot.password.get_secret_value().encode()
         obscured = self._run("No se pudo preparar la clave", "obscure", "-", content=[password])
@@ -220,6 +224,10 @@ class Store:
         [*_, stats] = [json.loads(line)["stats"] for line in log.splitlines() if b'"stats"' in line]
         return stats["transfers"], stats["bytes"]
 
+    def require_supabase_files(self) -> None:
+        """Que se pueda entrar, aunque todavía no haya nada."""
+        self._run("No se pudo entrar a los archivos de Supabase", "lsf", "supabase:")
+
     def restore_files(self, names: Collection[str]) -> None:
         if not names:  # Con la lista vacía, rclone no filtra: los tomaría todos.
             return
@@ -241,6 +249,14 @@ class Store:
         listed = self._run(problem, "lsjson", "cifrado:", "--recursive", "--files-only")
         return {file["Path"]: file["Size"] for file in json.loads(listed)}
 
+    def older_than(self, days: int) -> set[str]:
+        """Lo guardado hace al menos esos días, según el reloj del depósito."""
+        age = ("--use-server-modtime", "--min-age", f"{days}d")
+        listed = self._run(
+            "No se pudo leer el depósito", "lsf", "cifrado:", "--recursive", "--files-only", *age
+        )
+        return set(listed.decode().splitlines())
+
     def hashes(self, names: Collection[str], remote: str = "cifrado:") -> dict[str, str]:
         """Las huellas de esos archivos, leyéndolos enteros. Los que no están, no figuran."""
         if not names:  # Como en `restore_files`.
@@ -254,6 +270,26 @@ class Store:
 
     def read(self, name: str) -> bytes:
         return self._run("No se pudo leer la copia", "cat", f"cifrado:{name}")
+
+    def read_inventories(self, names: Collection[str]) -> list[dict]:
+        """Todos de una vez: cada uno ocupa una línea."""
+        if not names:  # Como en `restore_files`.
+            return []
+        found = self._run(
+            "No se pudieron leer las copias",
+            *("cat", "cifrado:", "--files-from-raw", "-"),
+            content=_lines(names),
+        )
+        return [json.loads(line) for line in found.splitlines()]
+
+    def delete(self, names: Collection[str]) -> None:
+        if not names:  # Como en `restore_files`: acá borraría todo.
+            return
+        self._run(
+            "No se pudo borrar",
+            *("delete", "cifrado:", "--files-from-raw", "-", "--max-delete", str(len(names))),
+            content=_lines(names),
+        )
 
     def save(self, name: str, content: Iterable[bytes]) -> None:
         self._run("No se pudo guardar en el depósito", "rcat", f"cifrado:{name}", content=content)

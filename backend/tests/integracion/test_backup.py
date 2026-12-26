@@ -11,6 +11,7 @@ import pytest
 from app.documents import BUCKET
 from scripts import backup
 from scripts.backup_tools import Depot, Supabase, read_settings
+from scripts.local_env import connection
 from tests.integracion import store as test_store
 from tests.integracion.store import Store
 from tests.integracion.world import World
@@ -18,6 +19,7 @@ from tests.integracion.world import World
 SUMMARY = re.compile(
     r"Copia [\dT-]+Z lista: \d+ filas de \d+ tablas, y \d+ archivos \((\d+) agregados\)\."
     r" Se bajaron \d+\.\d MB de Supabase\.\n"
+    r"Quedan \d+ copias\. Se borraron \d+ viejas y \d+ archivos sin uso\.\n"
 )
 
 
@@ -128,6 +130,43 @@ def test_a_failure_does_not_leave_a_valid_backup(
         changed.setenv(name, value)
         assert failure(capfd).startswith(f"La copia falló y no vale. {message}")
     assert store.inventories() == before
+
+
+def test_the_old_ones_are_deleted_with_what_nobody_needs(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture
+) -> None:
+    backup.main()
+    with monkeypatch.context() as changed:  # Lo que hayan dejado los otros tests.
+        changed.setattr(backup, "LOCKED_DAYS", 0)
+        backup.prune()
+    opened = open_store()
+    latest = last_inventory(opened)
+    before = opened.sizes()
+    for date, file in [("2020-01-05", "uno"), ("2020-02-05", "dos"), ("2020-02-06", "dos")]:
+        part = f"copias/{date}T010101Z/datos.sql.gz"
+        inventory = {"database": {part: ""}, "files": {f"archivos/vieja/{file} [1].pdf": {}}}
+        for name in (part, *inventory["files"]):
+            opened.save(name, [b"algo"])
+        content = json.dumps(inventory).encode() + b"\n"
+        opened.save(f"copias/{date}T010101Z/inventario.json", [content])
+    capfd.readouterr()
+
+    monkeypatch.setattr(backup, "DAYS", 1)
+    monkeypatch.setattr(backup, "MONTHS", 2)
+    assert " 0 viejas y 0 archivos sin uso." in backup.prune()  # Se guardaron recién.
+    monkeypatch.setattr(backup, "LOCKED_DAYS", 0)
+    for name in test_store.variables("BACKUP_SOURCE_", connection()):
+        monkeypatch.delenv(name)  # Para borrar no hace falta llegar a Supabase.
+    assert " 2 viejas y 1 archivos sin uso." in backup.prune()
+
+    left = opened.sizes()
+    assert before.keys() <= left.keys()
+    assert {name for name in left if "vieja" in name} == {"archivos/vieja/dos [1].pdf"}
+    assert {date[:4] for date in opened.inventories()} == {"2020", max(opened.inventories())[:4]}
+    hashes = {name: file["sha256"] for name, file in latest["files"].items()} | latest["database"]
+    assert opened.hashes(hashes) == hashes  # La última sigue entera.
+    backup.main(["--controlar"])
+    assert re.fullmatch(r"La última copia es de hace 0 horas\. .+\n", capfd.readouterr().out)
 
 
 def test_a_lost_file_is_noticed(world: World, capfd: pytest.CaptureFixture) -> None:
