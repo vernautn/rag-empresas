@@ -27,7 +27,9 @@ export function SidePanel(props: Props) {
     const opener = document.activeElement;
     closeButton.current?.focus();
     return () => {
-      if (opener instanceof HTMLElement) opener.focus();
+      // Si lo que lo abrió ya no está, va al cuadro para preguntar, como al abrir un chat.
+      const target = opener?.isConnected ? opener : document.querySelector("textarea");
+      if (target instanceof HTMLElement) target.focus();
     };
   }, [subject]);
 

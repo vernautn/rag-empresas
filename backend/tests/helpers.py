@@ -130,6 +130,7 @@ class FakeQuery:
                 for row in new:
                     exchange = self.db.tables["conversation_exchanges"][row["exchange_id"] - 1]
                     exchange["exchange_files"] = {"name": row["name"]}
+                    row["conversation_exchanges"] = exchange
                     key = "conversation_exchanges.conversation_id"
                     row[key] = exchange["conversation_id"]
             rows.extend(new)
@@ -409,6 +410,7 @@ VECTOR = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
 class FakeAI:
     def __init__(self) -> None:
         self.error: Exception | None = None
+        self.text = "Respuesta"
         self.sources = [1]
         self.file: ExcelContent | WordContent | None = None
         self.wants_pdf = False
@@ -441,7 +443,7 @@ class FakeAI:
         if self.file:
             file_format = "xlsx" if isinstance(self.file, ExcelContent) else "docx"
             file_format = "pdf" if self.wants_pdf else file_format
-        return Answer(answer="Respuesta", sources=self.sources, file_format=file_format)
+        return Answer(answer=self.text, sources=self.sources, file_format=file_format)
 
     def build_file(
         self, request: str, fragments: list[dict], _file_format: str

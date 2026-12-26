@@ -51,6 +51,13 @@ class Exchange(BaseModel):
     answer: str
     sources: list[Source]
     file: FileLink | None
+    hidden: bool = False  # Usó documentos que esa persona ya no ve: va solo la pregunta.
+
+
+HIDDEN = {"answer": "", "sources": [], "file": None, "hidden": True}
+
+# Lo que `hidden_exchanges` necesita de cada intercambio.
+SOURCE_FOLDERS = "id, exchange_sources(document_chunks(documents(folder_id)))"
 
 
 @router.get("", response_model=list[Conversation])
@@ -84,16 +91,16 @@ def get_exchanges(
         .execute()
         .data
     )
-    # Una fuente se deja de mostrar si después pasó a una carpeta que esa persona no ve.
-    visible = {None, *(folder["id"] for folder in visible_folders(supabase, membership))}
+    hidden = hidden_exchanges(supabase, membership, rows)
     return [
-        row
+        row | HIDDEN
+        if row["id"] in hidden
+        else row
         | {
             "sources": [
                 source["document_chunks"]
                 | {"filename": source["document_chunks"]["documents"]["filename"]}
                 for source in sorted(row["exchange_sources"], key=lambda s: s["position"])
-                if source["document_chunks"]["documents"]["folder_id"] in visible
             ],
             "file": row["exchange_files"]
             and file_link(
@@ -148,13 +155,14 @@ def _find_file(
     require_conversation(supabase, membership, conversation_id)
     rows = (
         supabase.table("exchange_files")
-        .select("name, content, conversation_exchanges!inner(conversation_id)")
+        .select(f"name, content, conversation_exchanges!inner(conversation_id, {SOURCE_FOLDERS})")
         .eq("exchange_id", exchange_id)
         .eq("conversation_exchanges.conversation_id", str(conversation_id))
         .execute()
         .data
     )
-    if not rows:
+    exchanges = [row["conversation_exchanges"] for row in rows]
+    if not rows or hidden_exchanges(supabase, membership, exchanges):
         raise HTTPException(404, "Archivo no encontrado")
     return rows[0]["name"], GeneratedFile.model_validate(rows[0]["content"])
 
@@ -165,6 +173,22 @@ def delete_conversation(
 ) -> None:
     require_conversation(supabase, membership, conversation_id)
     supabase.table("conversations").delete().eq("id", str(conversation_id)).execute()
+
+
+def hidden_exchanges(
+    supabase: Client, membership: Membership, exchanges: list[dict]
+) -> set[int]:
+    """Los que no se le muestran, porque alguna fuente está en una carpeta que esa persona no ve.
+
+    Se pregunta cada vez y no se borra nada: si recupera el acceso, vuelven a aparecer.
+    """
+    visible = {None, *(folder["id"] for folder in visible_folders(supabase, membership))}
+    return {
+        exchange["id"]
+        for exchange in exchanges
+        for source in exchange["exchange_sources"]
+        if source["document_chunks"]["documents"]["folder_id"] not in visible
+    }
 
 
 def file_link(

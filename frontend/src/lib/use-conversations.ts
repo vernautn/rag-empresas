@@ -6,9 +6,17 @@ import {
   errorMessage,
   getExchanges,
   listConversations,
+  type SavedExchange,
 } from "./api";
 
-export type Exchange = { key: string; question: string; answer?: Answer; error?: string };
+export type Exchange = {
+  key: string;
+  /** Llega recién al guardarse. */
+  id?: number;
+  question: string;
+  answer?: Answer;
+  error?: string;
+};
 
 export type Conversation = {
   /** Fija desde que se crea en pantalla; `id` llega recién al guardarse. */
@@ -26,6 +34,8 @@ export function useConversations(companyId: string) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listError, setListError] = useState<string>();
   const nextKey = useRef(0);
+  /** La última lectura que se pidió de cada conversación. */
+  const lastRead = useRef<Record<string, number>>({});
 
   const change = (key: string, update: (conversation: Conversation) => Conversation) =>
     setConversations((all) => all.map((item) => (item.key === key ? update(item) : item)));
@@ -55,21 +65,35 @@ export function useConversations(companyId: string) {
     void refresh();
   }, [refresh]);
 
-  /** Trae los mensajes de una conversación guardada, si todavía no están. */
+  /**
+   * Trae los mensajes de una conversación guardada. Si ya estaban, actualiza cuáles puede ver:
+   * otra persona pudo haber cambiado quiénes ven una carpeta.
+   */
   async function load(key: string) {
-    const conversation = conversations.find((item) => item.key === key);
-    if (!conversation?.id || conversation.exchanges) return;
+    const id = conversations.find((item) => item.key === key)?.id;
+    if (!id) return;
+    const read = nextKey.current++;
+    lastRead.current[key] = read;
+    // Una vieja que llega tarde volvería a mostrar lo que la última ya ocultó.
+    const finish = (update: (conversation: Conversation) => Conversation) => {
+      if (lastRead.current[key] === read) change(key, update);
+    };
     change(key, (item) => ({ ...item, loadError: undefined }));
     try {
-      const saved = await getExchanges(companyId, conversation.id);
-      const exchanges = saved.map(({ id, question, answer, sources, file }) => ({
-        key: `saved-${id}`,
-        question,
-        answer: { answer, sources, file },
+      const saved = await getExchanges(companyId, id);
+      finish((item) => ({
+        ...item,
+        exchanges: item.exchanges
+          ? updateHidden(item.exchanges, saved)
+          : saved.map((exchange) => ({
+              key: `saved-${exchange.id}`,
+              id: exchange.id,
+              question: exchange.question,
+              answer: toAnswer(exchange),
+            })),
       }));
-      change(key, (item) => ({ ...item, exchanges: item.exchanges ?? exchanges }));
     } catch (cause) {
-      change(key, (item) => ({ ...item, loadError: errorMessage(cause) }));
+      finish((item) => ({ ...item, loadError: errorMessage(cause) }));
     }
   }
 
@@ -96,10 +120,11 @@ export function useConversations(companyId: string) {
         ),
       }));
     askQuestion(companyId, question, current?.id, documentIds).then(
-      ({ answer, sources, file, conversation_id }) =>
-        finish({ answer: { answer, sources, file } }, conversation_id),
+      (saved) => finish({ id: saved.id, answer: toAnswer(saved) }, saved.conversation_id),
       (cause) => finish({ error: errorMessage(cause) }),
     );
+    // La IA ya no tiene en cuenta lo que se ocultó: que en pantalla tampoco siga.
+    if (current) void load(current.key);
     return conversationKey;
   }
 
@@ -144,6 +169,23 @@ export function useConversations(companyId: string) {
     remove,
     forgetDocument,
   };
+}
+
+const toAnswer = ({ answer, sources, file, hidden }: SavedExchange): Answer => ({
+  answer,
+  sources,
+  file,
+  hidden,
+});
+
+/** Las que siguen igual no se tocan: lo abierto al costado se reconoce por ser el mismo objeto. */
+function updateHidden(exchanges: Exchange[], saved: SavedExchange[]): Exchange[] {
+  return exchanges.map((exchange) => {
+    const found = saved.find(({ id }) => id === exchange.id);
+    return found && found.hidden !== exchange.answer?.hidden
+      ? { ...exchange, answer: toAnswer(found) }
+      : exchange;
+  });
 }
 
 export const isAnswering = ({ exchanges }: Conversation) =>

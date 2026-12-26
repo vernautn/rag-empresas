@@ -10,6 +10,7 @@ import type { User } from "./app";
 import { Chat } from "./chat";
 import { Documents } from "./documents";
 import { FilePanel } from "./file-panel";
+import { HiddenPanel } from "./hidden-panel";
 import { Icon } from "./icons";
 import { People } from "./people";
 import { Sidebar } from "./sidebar";
@@ -54,6 +55,12 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   const scope = (conversation?.documentIds ?? newScope).filter((chosen) =>
     store.documents?.some(({ id }) => id === chosen),
   );
+  /** Lo que está abierto al costado es de una respuesta que se ocultó. */
+  const lost =
+    shown &&
+    conversation?.exchanges?.every(
+      ({ answer }) => ![answer?.file, ...(answer?.sources ?? [])].includes(shown),
+    );
   const folder =
     view === "documents" ? foldersStore.folders.find(({ id }) => id === folderId) : undefined;
 
@@ -244,8 +251,16 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
       </main>
 
       {shown &&
-        ("path" in shown ? (
-          <FilePanel file={shown} onClose={closePanel} />
+        (lost ? (
+          <HiddenPanel onClose={closePanel} />
+        ) : "path" in shown ? (
+          <FilePanel
+            file={shown}
+            onError={async () => {
+              if (activeKey) await chats.load(activeKey);
+            }}
+            onClose={closePanel}
+          />
         ) : (
           <SourcePanel source={shown} onClose={closePanel} />
         ))}

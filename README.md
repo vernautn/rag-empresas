@@ -2,7 +2,7 @@
 
 Plataforma para que las empresas suban sus documentos (PDF, Word, Excel, PowerPoint, imágenes, etc.) y hagan preguntas sobre su contenido.
 
-> Estado: funciona en local, con login, recuperación de contraseña, alta de empresa, invitaciones, subida y borrado de documentos y chats guardados que recuerdan lo anterior y muestran sus fuentes. Los documentos se pueden ordenar en carpetas, y las privadas las ven solo los administradores y las personas elegidas. Cada chat puede responder con todos los documentos o solo con algunos. También arma archivos de Word, Excel y PDF a pedido, leyendo los documentos completos (hasta unos 200 mil caracteres por archivo). Recibe PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Falta publicarlo en internet, que incluye configurar un servicio propio de correo: el de prueba de Supabase manda muy pocos mensajes por hora.
+> Estado: funciona en local, con login, recuperación de contraseña, alta de empresa, invitaciones, subida y borrado de documentos y chats guardados que recuerdan lo anterior y muestran sus fuentes. Los documentos se pueden ordenar en carpetas, y las privadas las ven solo los administradores y las personas elegidas. Quien pierde el acceso a una deja de ver también las respuestas y los archivos que citan sus documentos, y la IA deja de tenerlos en cuenta; si lo recupera, vuelven a aparecer. Cada chat puede responder con todos los documentos o solo con algunos. También arma archivos de Word, Excel y PDF a pedido, leyendo los documentos completos (hasta unos 200 mil caracteres por archivo). Recibe PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, PNG, JPG y WEBP (hasta 20 MB), lee imágenes y páginas escaneadas con OCR (hasta 50 páginas escaneadas por PDF). Falta publicarlo en internet, que incluye configurar un servicio propio de correo: el de prueba de Supabase manda muy pocos mensajes por hora.
 
 ## Stack
 
@@ -83,7 +83,7 @@ API en http://localhost:8000.
 | `DELETE /companies/{company_id}/folders/{folder_id}` | Borra una carpeta vacía (administradores) |
 | `POST /companies/{company_id}/questions` | Responde con los documentos que el usuario puede ver y guarda el intercambio; con `conversation_id`, sigue ese chat, y con `document_ids`, usa solo esos documentos |
 | `GET /companies/{company_id}/conversations` | Lista los chats del usuario; nadie más los ve en la app |
-| `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat |
+| `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat; si una fuente está en una carpeta que ya no puede ver, de esa respuesta va solo la pregunta |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}` | Descarga el archivo que se armó en esa respuesta; `format` elige entre el pedido y PDF |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}/preview` | Devuelve el contenido de ese archivo, para verlo sin descargarlo |
 | `DELETE /companies/{company_id}/conversations/{conversation_id}` | Borra un chat |
@@ -149,7 +149,7 @@ npm run e2e                       # de punta a punta, en el navegador
 npm test                          # rápidos: los controles para no mezclar pruebas con producción
 ```
 
-`npm run e2e` prende la API y la web de pruebas, con la IA simulada, y las apaga al terminar aunque algo falle. Necesita la base de pruebas prendida y los puertos 3010 y 8010 libres; si no, falla y dice qué hacer. Cada prueba crea sus propios datos y los borra. Tarda un minuto y medio.
+`npm run e2e` prende la API y la web de pruebas, con la IA simulada, y las apaga al terminar aunque algo falle. Necesita la base de pruebas prendida y los puertos 3010 y 8010 libres; si no, falla y dice qué hacer. Cada prueba crea sus propios datos y los borra. Tarda unos dos minutos.
 
 Si algo falla, en `frontend/test-results/` quedan la última pantalla y el paso a paso, que se abre con `npx playwright show-trace` y la ruta del `trace.zip`.
 

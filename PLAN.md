@@ -127,13 +127,14 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
   - Al arrancar, lo que quedó a medio leer pasa a "No se pudo leer", con el motivo, y se devuelve su cupo.
   - Prueba: cortar el servidor mientras lee y volver a prenderlo.
   - Empieza a funcionar en producción cuando se aplique su migración. Hasta entonces la API prende igual y lo anota en el registro.
-- [ ] **T0.6 Perder el acceso a una carpeta también tapa lo viejo** (D14)
+- [x] **T0.6 Perder el acceso a una carpeta también tapa lo viejo** (D14)
   - Apareció al revisar T0.2: quien pierde una carpeta privada ya no ve sus documentos, pero en sus chats quedan las respuestas y los archivos armados con ellos, y ese texto se le vuelve a mandar a la IA.
   - Criterios: si alguna fuente guardada está en una carpeta que la persona no ve, no se le muestra la respuesta, no se baja ni se previsualiza el archivo y no se le manda ese texto a la IA. Si recupera el acceso, vuelve a verlos.
   - Es parcial: hoy solo se guardan las fuentes citadas, y se pierden si se borra el documento. T2.3 lo completa.
 - [ ] **T0.7 Que cuente lo que la IA ya leyó**
   - Apareció al revisar T0.5: si la IA lee varias páginas de un documento y falla en la última, hoy no se descuenta nada del límite, aunque ya trabajó. Repetirlo gasta IA sin que se note.
   - Criterios: el documento cuenta si la IA contestó al menos un pedido para leerlo. Si no contestó ninguno, se sigue devolviendo.
+  - Lo mismo con las preguntas: si el chat se borra entre que se guarda la respuesta y su archivo, hoy da un error 500 y devuelve la pregunta, aunque la IA ya la contestó. Tiene que contar y avisar que el chat se borró.
 
 ---
 
@@ -201,11 +202,11 @@ Al subir se busca un documento con el **mismo nombre** (sin distinguir mayúscul
   5. Si se borra o se mueve a otra carpeta mientras se lee la nueva: borrado cancela el reemplazo; movido, la nueva va a la carpeta actual. Nunca termina en una más abierta.
   6. El archivo viejo se borra después del cambio. Si ese borrado falla, se reintenta.
 - [ ] **T2.3 Que el chat olvide la versión vieja**
-  1. Cada respuesta guarda **todos** los documentos que usó, no solo las 12 fuentes que se muestran.
+  1. Cada respuesta guarda **todos** los documentos que usó, no solo las 12 fuentes que se muestran. También los de las respuestas anteriores que se le mandaron a la IA ("¿y el doble?" repite un dato sin citarlo) y los que solo se nombran en el aviso de "no pude leer completos".
   2. Las respuestas que usaron la vieja muestran "Usó una versión anterior de (nombre)" y **no se le mandan más a la IA** como contexto.
   3. Los archivos ya armados con la vieja llevan el mismo aviso.
   4. Una pregunta que estaba en curso durante el cambio queda marcada igual.
-  5. Lo que T0.6 oculta por perder el acceso a una carpeta pasa a mirar todos los documentos usados, también los que después se borraron.
+  5. Lo que T0.6 oculta por perder el acceso a una carpeta pasa a mirar todos los documentos usados, también los que después se borraron. Hoy, sacarle una carpeta a alguien y después borrar el documento le vuelve a mostrar la respuesta.
 - [ ] **T2.4 Pantallas**: el aviso, el botón, el progreso y el error, también en celular y con teclado.
 
 Punta a punta:

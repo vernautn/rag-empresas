@@ -4,6 +4,8 @@ import { type Ref, useEffect, useState } from "react";
 import { type GeneratedFile, pageLabel, type Source } from "@/lib/api";
 import type { Exchange as ExchangeData } from "@/lib/use-conversations";
 import { FileCard } from "./file-card";
+import { HIDDEN_NOTICE } from "./hidden-panel";
+import { Icon } from "./icons";
 import type { Shown } from "./workspace";
 
 /** Las palabras aparecen de a una, pero una respuesta larga no tarda más que esto. */
@@ -48,7 +50,13 @@ export function Exchange(props: Props) {
         {question}
       </h2>
       <div className="card mt-3 w-fit max-w-full rounded-bl-tail px-5 py-4">
-        {answer && (
+        {answer?.hidden && (
+          <p className="flex gap-2.5 text-faded">
+            <Icon name="lock" />
+            {HIDDEN_NOTICE}
+          </p>
+        )}
+        {answer && !answer.hidden && (
           <>
             <p className="leading-7 break-words whitespace-pre-line">
               {live

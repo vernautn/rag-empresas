@@ -57,12 +57,25 @@ export class World {
     return email;
   }
 
+  /** Suma a alguien a esa empresa, sin pasar por la invitación. Devuelve su correo. */
+  async member(name: string): Promise<string> {
+    const email = this.email(name);
+    const account = { email, password: this.password, email_confirm: true };
+    const { data } = await this.admin.auth.admin.createUser(account);
+    const member = { company_id: await this.companyId(), user_id: data.user?.id };
+    await this.admin.from("company_members").insert(member).throwOnError();
+    return email;
+  }
+
   /** Deja sus documentos como si la API se hubiera cortado mientras los leía. */
   async stopReading() {
-    const companies = this.admin.from("companies").select("id").eq("name", this.company);
-    const { data: company } = await companies.single().throwOnError();
     const documents = this.admin.from("documents").update({ status: "processing" });
-    await documents.eq("company_id", company.id).throwOnError();
+    await documents.eq("company_id", await this.companyId()).throwOnError();
+  }
+
+  private async companyId(): Promise<string> {
+    const companies = this.admin.from("companies").select("id").eq("name", this.company);
+    return (await companies.single().throwOnError()).data.id;
   }
 
   async clean() {

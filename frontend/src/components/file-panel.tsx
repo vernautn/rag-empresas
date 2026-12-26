@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   downloadFile,
   errorMessage,
@@ -15,25 +15,39 @@ import { FORMAT, withoutExtension } from "./file-card";
 import { Icon } from "./icons";
 import { SidePanel } from "./side-panel";
 
+type Props = {
+  file: GeneratedFile;
+  /** Vuelve a leer el chat: si falló por perder el acceso, este panel se reemplaza por el aviso. */
+  onError: () => Promise<void>;
+  onClose: () => void;
+};
+
 /** Muestra un archivo que armó la IA y permite descargarlo. */
-export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () => void }) {
+export function FilePanel({ file, onError, onClose }: Props) {
   const [loaded, setLoaded] = useState<{ path: string; preview?: FilePreview; error?: string }>();
   const [downloading, setDownloading] = useState<FileFormat>();
   const [downloadError, setDownloadError] = useState<{ path: string; message: string }>();
   // Si se pasa de un archivo a otro, lo del anterior no se muestra.
   const current = loaded?.path === file.path ? loaded : undefined;
 
-  const load = useCallback(
-    () =>
-      getFilePreview(file).then(
-        (preview) => setLoaded({ path: file.path, preview }),
-        (cause) => setLoaded({ path: file.path, error: errorMessage(cause) }),
-      ),
-    [file],
-  );
+  const [attempt, setAttempt] = useState(0);
+  const onPreviewError = useEffectEvent(onError);
   useEffect(() => {
-    void load();
-  }, [load]);
+    let old = false; // Se abrió otro archivo, o se reintentó.
+    const finish = (result: { preview?: FilePreview; error?: string }) => {
+      if (!old) setLoaded({ path: file.path, ...result });
+    };
+    void getFilePreview(file).then(
+      (preview) => finish({ preview }),
+      async (cause) => {
+        await onPreviewError();
+        finish({ error: errorMessage(cause) });
+      },
+    );
+    return () => {
+      old = true;
+    };
+  }, [file, attempt]);
 
   async function download(format: FileFormat) {
     setDownloading(format);
@@ -41,6 +55,7 @@ export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () 
     try {
       await downloadFile(file, format);
     } catch (cause) {
+      await onError();
       setDownloadError({ path: file.path, message: errorMessage(cause) });
     }
     setDownloading(undefined);
@@ -82,7 +97,11 @@ export function FilePanel({ file, onClose }: { file: GeneratedFile; onClose: () 
       {current?.error && (
         <p role="alert" className="m-6 text-fault">
           {current.error}{" "}
-          <button type="button" onClick={load} className="link">
+          <button
+            type="button"
+            onClick={() => setAttempt((last) => last + 1)}
+            className="link"
+          >
             Reintentar
           </button>
         </p>

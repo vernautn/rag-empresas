@@ -76,7 +76,13 @@ export type WordPreview = {
 
 export type FilePreview = { format: "xlsx"; sheets: SheetPreview[] } | WordPreview;
 
-export type Answer = { answer: string; sources: Source[]; file: GeneratedFile | null };
+export type Answer = {
+  answer: string;
+  sources: Source[];
+  file: GeneratedFile | null;
+  /** Usó documentos que esa persona ya no puede ver: lo demás viene vacío. */
+  hidden: boolean;
+};
 
 export type SavedConversation = {
   id: string;

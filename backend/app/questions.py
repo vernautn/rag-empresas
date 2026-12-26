@@ -7,7 +7,14 @@ from supabase import Client
 
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
-from app.conversations import Exchange, file_link, require_conversation
+from app.conversations import (
+    HIDDEN,
+    SOURCE_FOLDERS,
+    Exchange,
+    file_link,
+    hidden_exchanges,
+    require_conversation,
+)
 from app.file_requests import create_file
 from app.limits import SlowRequest
 from app.usage import quota, refund
@@ -54,7 +61,11 @@ def _answer(
     """None si el chat ya no existe."""
     question = body.question.replace("\x00", "")
     document_ids = body.document_ids and [str(id) for id in body.document_ids]
-    history = _recent_exchanges(supabase, body.conversation_id) if body.conversation_id else []
+    history = (
+        _recent_exchanges(supabase, membership, body.conversation_id)
+        if body.conversation_id
+        else []
+    )
     file = None
 
     # "¿Y a quién?" no sirve para buscar: primero se completa con lo que se venía hablando.
@@ -134,7 +145,7 @@ def _answer(
                 "content": file.model_dump(mode="json"),
             }
         ).execute()
-    return {
+    exchange = {
         "id": exchange_id,
         "conversation_id": conversation_id,
         "question": question,
@@ -143,18 +154,37 @@ def _answer(
         "file": file
         and file_link(membership, conversation_id, exchange_id, file.filename),
     }
+    # Armar un archivo puede tardar dos minutos: en ese tiempo pudo perder el acceso.
+    stored = (
+        supabase.table("conversation_exchanges")
+        .select(SOURCE_FOLDERS)
+        .eq("id", exchange_id)
+        .execute()
+        .data
+    )
+    if not stored:
+        return None
+    # Si falta una fuente es porque se borró su documento: ya no se sabe si lo podía ver.
+    unknown = len(stored[0]["exchange_sources"]) < len(sources)
+    if unknown or hidden_exchanges(supabase, membership, stored):
+        return exchange | HIDDEN
+    return exchange
 
 
-def _recent_exchanges(supabase: Client, conversation_id: UUID) -> list[dict]:
+def _recent_exchanges(
+    supabase: Client, membership: Membership, conversation_id: UUID
+) -> list[dict]:
     rows = (
         supabase.table("conversation_exchanges")
-        .select("question, answer, exchange_files(name)")
+        .select(f"question, answer, exchange_files(name), {SOURCE_FOLDERS}")
         .eq("conversation_id", str(conversation_id))
         .order("id", desc=True)
         .limit(HISTORY_COUNT)
         .execute()
         .data
     )
+    # La IA podría repetir en otra respuesta lo que esa persona ya no puede ver.
+    hidden = hidden_exchanges(supabase, membership, rows)
     return [
         {
             "question": row["question"],
@@ -162,4 +192,5 @@ def _recent_exchanges(supabase: Client, conversation_id: UUID) -> list[dict]:
             "file": row["exchange_files"] and row["exchange_files"]["name"],
         }
         for row in reversed(rows)
+        if row["id"] not in hidden
     ]
