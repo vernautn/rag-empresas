@@ -35,7 +35,7 @@ port = 54324
 file_size_limit = "50MiB"
 
 [storage.s3_protocol]
-enabled = false
+enabled = true # La copia de seguridad lee los archivos por acá.
 
 [storage.vector]
 enabled = false

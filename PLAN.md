@@ -152,7 +152,7 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 
 Tareas:
 
-- [ ] **T1.1 Hacer la copia**
+- [x] **T1.1 Hacer la copia** (`backend/scripts/backup.py`). Un documento que falló al subirse puede no tener archivo: es lo único que no frena la copia.
   1. Copia la base y los archivos de la empresa de prueba a un depósito de prueba local.
   2. Cada copia lleva un inventario: filas por tabla, y tamaño y huella (SHA-256) de cada archivo.
   3. Lo guardado no se puede leer sin la clave: ni el contenido, ni los nombres de los archivos.
@@ -174,7 +174,7 @@ Tareas:
   5. Las claves están en un entorno de GitHub que solo puede usar `main`.
   6. Un test lo controla en todos los flujos que usen claves: el entorno es obligatorio, los disparadores salen de una lista cerrada (nunca `pull_request`, `workflow_run` ni comentarios), ningún texto de afuera entra en un comando (tampoco en `script` ni `shell`), no hay herramientas sin versión fija y no se guarda la carpeta entera como archivo de GitHub.
 - [ ] **T1.4 Guía para una emergencia**: `docs/restaurar.md`, paso a paso para alguien no técnico, probada siguiéndola al pie de la letra en la base de prueba. Incluye lo que la copia **no** trae: ajustes del panel de Supabase y claves.
-- [ ] **T1.5 Primera copia real.** Con tu autorización y las claves cargadas por vos. Es la única tarea que lee producción. Termina con una restauración comprobada en la base de prueba, que después se borra.
+- [ ] **T1.5 Primera copia real.** Con tu autorización y las claves cargadas por vos. Es la única tarea que lee producción. Antes hay que prender el acceso S3 en Supabase > Storage y usar la dirección **Session pooler** de la base: la directa no se alcanza desde GitHub en el plan gratis. Termina con una restauración comprobada en la base de prueba, que después se borra.
 
 Punta a punta:
 

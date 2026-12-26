@@ -114,6 +114,18 @@ El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al
 
 Antes de publicarlo falta: HTTPS y un límite de pedidos por dirección IP delante de la API. El cupo de pedidos lentos se cuenta en memoria: vale para un solo proceso del servidor.
 
+### Copias de seguridad
+
+`python -m scripts.backup`, desde `backend/`, copia la base y los archivos subidos a un depósito externo compatible con S3. **Todavía no corre sola ni copia los datos reales:** hoy se prueba únicamente con la base de pruebas.
+
+- **Qué guarda:** toda la base (estructura, permisos, datos y usuarios, con sus contraseñas cifradas por Supabase) y cada archivo una sola vez, aunque esté en muchas copias.
+- **Cifrado:** todo se cifra antes de salir, también los nombres. Sin la clave, las copias no se pueden abrir y nadie la puede recuperar.
+- **Cuándo vale:** cada copia termina con un inventario, que es lo último que se guarda, después de volver a leer lo guardado. Sin inventario, la copia no vale. Si algo falla, el programa termina en error.
+- **Qué muestra:** cuántas filas y archivos copió, y cuántos MB bajó de Supabase, que en el plan gratis da 5 GB por mes. Nunca nombres de documentos ni claves.
+- **Qué necesita:** Docker, `npm ci` en la raíz y las variables `BACKUP_*` que figuran en `Settings`, en `backend/scripts/backup.py`.
+
+Una copia nunca va al repositorio: un test falla si encuentra una.
+
 ### Tests del backend
 
 Son dos grupos, y cada uno se corre con su comando, desde `backend/`:
@@ -124,7 +136,7 @@ Son dos grupos, y cada uno se corre con su comando, desde `backend/`:
 ```
 
 - **Rápidos:** usan una imitación de la base en memoria. El primer comando corre solo estos.
-- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos cuatro minutos.
+- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos seis minutos.
 
 Al agregar una ruta que recibe un identificador, hay que sumarla a la lista de `backend/tests/integracion/test_isolation.py`: hasta entonces, ese test falla.
 

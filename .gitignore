@@ -30,3 +30,7 @@ Thumbs.db
 # Supabase local
 supabase/.temp/
 supabase/.branches/
+
+# Copias de seguridad
+*.sql.gz
+rclone.conf

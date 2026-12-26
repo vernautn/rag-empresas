@@ -1,7 +1,10 @@
 """Las pruebas que corren en GitHub: que nada falle en silencio y que no lleguen claves verdaderas."""
 
+import gzip
 import re
 import subprocess
+import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -26,12 +29,24 @@ REAL_KEYS = re.compile(
     rb"|sb_secret_[\w-]{20}|sbp_\w*[0-9a-f]{40}|postgres(ql)?://[^\s:@/]+:[^\s@]+@"  # Supabase
     rb"|gh[a-z]_\w{36}|github_pat_\w{50}"
     rb"|eyJ[\w-]+\.eyJ[\w-]+\.|-BEGIN [A-Z ]*PRIVATE KEY-"
+    rb"|\bK00\d[\w+/]{27}\b"  # Backblaze
+    # Las demás no se reconocen solas: se mira qué nombre tienen al lado.
+    rb"|(?i:access_key(_id)?|application_key|(backup|crypt|cifrado)_\w*(password|secret|key_id)"
+    rb"|pgpassword|db_password|\bpassword2?(?= = ))[\"']?\s*[=:]\s*[\"']?[\w+/=-]{20}"
 )
+# Lo que guarda scripts/backup.py, cifrado o no.
+A_BACKUP = re.compile(rb'^RCLONE\0\0|^COPY "\w+"\."\w+" \(.+\) FROM stdin;', re.MULTILINE)
 
 
 def has_a_key(content: bytes) -> bool:
     # PowerShell guarda en UTF-16 lo que se manda a un archivo con ">": un cero entre letra y letra.
     return bool(REAL_KEYS.search(content.replace(b"\0", b"")))
+
+
+def is_a_backup(content: bytes) -> bool:
+    if content.startswith(b"\x1f\x8b"):
+        content = zlib.decompressobj(wbits=31).decompress(content)
+    return bool(A_BACKUP.search(content))
 
 
 def test_every_push_runs_everything() -> None:
@@ -136,6 +151,14 @@ def test_no_workflow_lets_others_in(text: str) -> None:
         ("github_pat_", "x" * 22, "_", "x" * 59),
         ("eyJhbGci", ".eyJyb2xl", ".firma"),
         ("-----BEGIN RSA ", "PRIVATE KEY-----"),
+        ("K005", "x" * 27),
+        ("BACKUP_STORE_SECRET", "=", "0a" * 32),
+        ("BACKUP_SOURCE_KEY_ID", ": ", "0a" * 16),
+        ('"BACKUP_PASSWORD"', ': "', "x" * 32, '"'),
+        ("RCLONE_CONFIG_CIFRADO_PASSWORD", "=", "x" * 40),
+        ("secret_access_key", " = ", "0a" * 32),
+        ("password", " = ", "x" * 40),
+        ("SUPABASE_DB_PASSWORD", "=", "x" * 20),
     ],
     ids=lambda parts: parts[0],
 )
@@ -143,7 +166,15 @@ def test_a_key_is_noticed(parts: tuple[str, ...], encoding: str) -> None:
     assert has_a_key(f'clave = "{"".join(parts)}"\n'.encode(encoding))
 
 
-def test_the_repository_has_no_real_keys() -> None:
+@pytest.mark.parametrize("pack", [bytes, gzip.compress], ids=["suelta", "comprimida"])
+def test_a_backup_is_noticed(pack: Callable[[bytes], bytes]) -> None:
+    dump = b'SET x = 1;\nCOPY "auth"' + b'."users" ("id") FROM stdin;\n1\n\\.\n'
+    assert is_a_backup(pack(dump))
+    assert is_a_backup(b"RCLONE" + b"\0\0" + b"cifrado")
+    assert not is_a_backup(pack(b"create table public.folders (id uuid);"))
+
+
+def test_the_repository_has_no_real_keys_nor_backups() -> None:
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
@@ -156,5 +187,5 @@ def test_the_repository_has_no_real_keys() -> None:
 
     assert not [f for f in files if f.name.startswith(".env") and f.name != ".env.example"]
     # Solo el nombre del archivo: el error de un test queda escrito en GitHub.
-    found = [f.name for f in files if f.is_file() and has_a_key(f.read_bytes())]
-    assert found == []
+    for is_forbidden in (has_a_key, is_a_backup):
+        assert [f.name for f in files if f.is_file() and is_forbidden(f.read_bytes())] == []
