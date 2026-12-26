@@ -16,7 +16,10 @@ PAGE = 50
 type Action = Literal[
     "company_created",
     "member_joined",
+    "member_left",
     "member_removed",
+    "admin_granted",
+    "admin_revoked",
     "document_uploaded",
     "document_moved",
     "document_deleted",

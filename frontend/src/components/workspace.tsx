@@ -242,7 +242,9 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             onRemove={removeDocument}
           />
         )}
-        {view === "people" && <People companyId={company.id} isAdmin={company.is_admin} />}
+        {view === "people" && (
+          <People companyId={company.id} userId={user.id} isAdmin={company.is_admin} />
+        )}
         {view === "activity" && <Activity companyId={company.id} />}
         {view === "usage" && <Usage companyId={company.id} />}
         {dragging && (

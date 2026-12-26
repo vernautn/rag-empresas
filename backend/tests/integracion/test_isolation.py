@@ -54,6 +54,7 @@ ROUTES = {
     ("POST", COMPANY + "/invitations"): {"company_id": 404},
     ("DELETE", COMPANY + "/invitations/{invitation_id}"): {"company_id": 404, "invitation_id": 204},
     ("DELETE", COMPANY + "/members/{user_id}"): {"company_id": 404, "user_id": 404},
+    ("PATCH", COMPANY + "/members/{user_id}"): {"company_id": 404, "user_id": 404},
     ("POST", COMPANY + "/questions"): {
         "company_id": 404,
         "conversation_id": 404,
@@ -69,6 +70,7 @@ BODIES = {
     ("POST", COMPANY + "/folders"): {"json": {"name": "", "restricted": True}},
     ("PUT", COMPANY + "/folders/{folder_id}"): {"json": {"name": "", "restricted": True}},
     ("POST", COMPANY + "/invitations"): {"json": {"email": "nadie@example.com"}},
+    ("PATCH", COMPANY + "/members/{user_id}"): {"json": {"role": "admin"}},
     ("POST", COMPANY + "/questions"): {"json": {"question": "¿?"}},
 }
 

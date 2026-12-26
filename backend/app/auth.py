@@ -76,9 +76,12 @@ def get_membership(
 MembershipDep = Annotated[Membership, Depends(get_membership)]
 
 
+ONLY_ADMINS = "Solo un administrador de la empresa puede hacer esto"
+
+
 def get_admin(membership: MembershipDep) -> Membership:
     if not membership.is_admin:
-        raise HTTPException(403, "Solo un administrador de la empresa puede hacer esto")
+        raise HTTPException(403, ONLY_ADMINS)
     return membership
 
 

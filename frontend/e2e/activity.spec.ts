@@ -46,8 +46,8 @@ test("E2E-4: queda anotado quién hizo qué, aunque después se borre", async ({
     await expect(row).toHaveCount(0);
 
     await goTo(ana, "Personas");
-    await ana.getByRole("button", { name: `Quitar ${guest}` }).click();
-    await ana.getByRole("button", { name: "Sí, quitar" }).click();
+    await ana.getByRole("button", { name: `Quitar de la empresa a ${guest}` }).click();
+    await ana.getByRole("button", { name: "Sí, quitar de la empresa" }).click();
     await expect(ana.getByText(guest)).toHaveCount(0);
   });
 

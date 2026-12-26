@@ -213,6 +213,7 @@ class FakeSupabase:
         if name == "create_company":
             row = make_member(str(uuid4()), params["p_user_id"], params["p_name"])
             members = self.tables["company_members"]
+            # Todas las que administra las creó: acá nadie le da ese rol a otra persona.
             owned = [m for m in members if (m["user_id"], m["role"]) == (row["user_id"], "admin")]
             data = []
             if len(owned) < 5:
@@ -245,7 +246,7 @@ class FakeSupabase:
                     row["company_id"], params["p_user_id"], "Empresa", "member"
                 )
                 self.tables["company_members"].append(member)
-                data.append(member["companies"])
+                data.append(member["companies"] | {"is_admin": False})
             return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
         if name == "save_exchange":
             data = self._save_exchange(params)
@@ -365,13 +366,27 @@ class FakeSupabase:
         self.tables["documents"] = [d for d in self.tables["documents"] if d not in found]
         return bool(found)
 
-    def _rpc_remove_member(self, company_id: str, user_id: str, actor_id: str) -> bool:
-        key = (company_id, user_id, "member")
-        before = self.tables["company_members"]
-        self.tables["company_members"] = [
-            m for m in before if (m["company_id"], m["user_id"], m["role"]) != key
-        ]
-        return len(self.tables["company_members"]) < len(before)
+    def _rpc_set_member_role(
+        self, company_id: str, user_id: str, actor_id: str, role: str | None
+    ) -> str:
+        members = {
+            m["user_id"]: m for m in self.tables["company_members"] if m["company_id"] == company_id
+        }
+        admins = {id for id, m in members.items() if m["role"] == "admin"}
+        if actor_id not in admins and (role or actor_id != user_id):
+            return "forbidden"
+        if user_id not in members:
+            return "missing"
+        if role != "admin" and admins == {user_id}:
+            return "last_admin"
+        if role:
+            members[user_id]["role"] = role
+        else:
+            self.tables["company_members"].remove(members[user_id])
+        return "done"
+
+    def _rpc_remove_member(self, company_id: str, user_id: str, actor_id: str) -> str:
+        return self._rpc_set_member_role(company_id, user_id, actor_id, None)
 
     def _rpc_get_usage(self, company_id: str) -> list[dict]:
         return [

@@ -65,10 +65,10 @@ export class World {
   }
 
   /** Suma a alguien a esa empresa, sin pasar por la invitación. Devuelve su correo. */
-  async member(name: string): Promise<string> {
+  async member(name: string, role: "member" | "admin" = "member"): Promise<string> {
     const { id, email } = await this.account(name);
-    const ids = `'${await this.companyId()}', '${id}'`;
-    sql(`insert into public.company_members (company_id, user_id) values (${ids})`);
+    const values = `'${await this.companyId()}', '${id}', '${role}'`;
+    sql(`insert into public.company_members (company_id, user_id, role) values (${values})`);
     return email;
   }
 

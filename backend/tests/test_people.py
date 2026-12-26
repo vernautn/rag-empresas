@@ -26,7 +26,7 @@ def test_invited_person_accepts_and_joins_as_member(client: TestClient) -> None:
     assert [i["id"] for i in received] == [invitation["id"]]
     accept_url = f"/invitations/{invitation['id']}/accept"
     accepted = client.post(accept_url, headers=AUTH_B)
-    assert accepted.json()["id"] == COMPANY_A
+    assert (accepted.json()["id"], accepted.json()["is_admin"]) == (COMPANY_A, False)
     assert client.post(accept_url, headers=AUTH_B).status_code == 404
 
     people = client.get(PEOPLE_URL, headers=AUTH_B).json()
@@ -77,8 +77,24 @@ def test_removed_member_loses_access_but_admin_stays(client: TestClient) -> None
     members = f"/companies/{COMPANY_A}/members"
     assert client.delete(f"{members}/{USER_B}", headers=AUTH_A).status_code == 204
     assert client.get(PEOPLE_URL, headers=AUTH_B).status_code == 404
-    assert client.delete(f"{members}/{USER_A}", headers=AUTH_A).status_code == 404
+    assert client.delete(f"{members}/{USER_B}", headers=AUTH_A).status_code == 404
+    last = client.delete(f"{members}/{USER_A}", headers=AUTH_A)
+    assert (last.status_code, "sin administrador" in last.json()["detail"]) == (409, True)
     assert client.get(PEOPLE_URL, headers=AUTH_A).status_code == 200
+
+
+def test_the_role_is_given_and_taken_by_admins(client: TestClient) -> None:
+    join_company_a(client)
+    a, b = (f"/companies/{COMPANY_A}/members/{user}" for user in (USER_A, USER_B))
+    admin, member = {"role": "admin"}, {"role": "member"}
+    assert client.patch(b, json=admin, headers=AUTH_B).status_code == 403
+    assert client.patch(a, json=member, headers=AUTH_A).status_code == 409
+    assert client.patch(b, json={"role": "otro"}, headers=AUTH_A).status_code == 422
+    assert client.patch(b, json=admin, headers=AUTH_A).status_code == 204
+    assert client.patch(a, json=member, headers=AUTH_B).status_code == 204
+    assert invite(client, "x@example.com").status_code == 403
+    assert client.delete(a, headers=AUTH_A).status_code == 204  # Irse se puede siempre.
+    assert client.get(PEOPLE_URL, headers=AUTH_A).status_code == 404
 
 
 @pytest.mark.parametrize(

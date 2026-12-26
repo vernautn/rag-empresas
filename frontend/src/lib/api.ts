@@ -30,7 +30,10 @@ export type Usage = {
 export type ActivityAction =
   | "company_created"
   | "member_joined"
+  | "member_left"
   | "member_removed"
+  | "admin_granted"
+  | "admin_revoked"
   | "document_uploaded"
   | "document_moved"
   | "document_deleted";
@@ -62,8 +65,10 @@ export type Source = {
   content: string;
 };
 
+export type Role = "admin" | "member";
+
 export type People = {
-  members: { user_id: string; email: string; role: "admin" | "member" }[];
+  members: { user_id: string; email: string; role: Role }[];
   invitations: Invitation[];
 };
 
@@ -130,6 +135,10 @@ export const pageLabel = ({ filename, page_number }: Source) =>
 /** Su mensaje se le puede mostrar al usuario. */
 export class ApiError extends Error {}
 
+/** Avisa que puede haber cambiado lo que esta persona tiene permitido, con la app abierta. */
+export const access = new EventTarget();
+export const checkAccess = () => access.dispatchEvent(new Event("check"));
+
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError
     ? error.message
@@ -148,6 +157,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     throw new ApiError("No hay conexión con el servidor. Revisá que esté encendido.");
   }
   if (!response.ok) {
+    if (response.status === 403 || response.status === 404) checkAccess();
     const body = await response.json().catch(() => null);
     // FastAPI manda `detail` como lista en los errores de validación.
     throw new ApiError(
@@ -276,6 +286,9 @@ export const invitePerson = (companyId: string, email: string) =>
 
 export const cancelInvitation = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/invitations/${id}`);
+
+export const changeRole = (companyId: string, userId: string, role: Role) =>
+  request<null>(`/companies/${companyId}/members/${userId}`, sendJson("PATCH", { role }));
 
 export const removeMember = (companyId: string, userId: string) =>
   remove(`/companies/${companyId}/members/${userId}`);

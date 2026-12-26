@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  access,
   type Company,
   errorMessage,
   listCompanies,
@@ -65,6 +66,33 @@ function SignedIn({ user }: { user: User }) {
   }, []);
   useEffect(load, [load]);
 
+  const company = account?.companies.find(({ id }) => id === companyId) ?? account?.companies[0];
+  const [notice, setNotice] = useState<string>();
+  const opened = useRef(company);
+  useEffect(() => {
+    opened.current = company;
+  });
+
+  // Otra persona pudo haberle cambiado el rol, o haberla sacado, con la app abierta.
+  useEffect(() => {
+    const check = () =>
+      void listCompanies().then(
+        (companies) => {
+          const news = opened.current && whatChanged(opened.current, companies);
+          if (news) setNotice(news);
+          setAccount((current) => current && { ...current, companies });
+        },
+        () => {}, // Se vuelve a mirar la próxima vez.
+      );
+    const back = () => document.visibilityState === "visible" && check();
+    access.addEventListener("check", check);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      access.removeEventListener("check", check);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+
   if (error) {
     return (
       <CardScreen>
@@ -94,18 +122,44 @@ function SignedIn({ user }: { user: User }) {
     );
   }
 
-  const company = companies.find(({ id }) => id === companyId) ?? companies[0];
-  if (!company) return <CompanyForm onCreated={load} />;
-
   return (
-    <Workspace
-      key={company.id}
-      company={company}
-      companies={companies}
-      user={user}
-      onSelectCompany={setCompanyId}
-    />
+    <>
+      {company ? (
+        <Workspace
+          // Con otro rol se ven otras carpetas: empieza de nuevo, sin nada de lo anterior.
+          key={`${company.id} ${company.is_admin}`}
+          company={company}
+          companies={companies}
+          user={user}
+          onSelectCompany={setCompanyId}
+        />
+      ) : (
+        <CompanyForm onCreated={load} />
+      )}
+      <div role="status">
+        {notice && (
+          <div className="fixed inset-x-4 top-4 z-30 mx-auto flex max-w-md animate-rise items-center gap-3 rounded-card border border-edge bg-sheet py-3 pr-3 pl-5 shadow-xl">
+            <p className="min-w-0 flex-1 font-semibold wrap-anywhere">{notice}</p>
+            <button
+              type="button"
+              aria-label="Cerrar aviso"
+              onClick={() => setNotice(undefined)}
+              className="icon-button"
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
+      </div>
+    </>
   );
+}
+
+function whatChanged(before: Company, companies: Company[]): string | undefined {
+  const after = companies.find(({ id }) => id === before.id);
+  if (!after) return `Ya no sos parte de ${before.name}.`;
+  if (before.is_admin && !after.is_admin) return `Ya no administrás ${before.name}.`;
+  if (!before.is_admin && after.is_admin) return `Ahora administrás ${before.name}.`;
 }
 
 export function SignOutButton() {

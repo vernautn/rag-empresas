@@ -3,15 +3,20 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
   cancelInvitation,
+  changeRole,
+  checkAccess,
   errorMessage,
   invitePerson,
   listPeople,
   type People as PeopleData,
   removeMember,
+  type Role,
 } from "@/lib/api";
 import { ConfirmButton } from "./confirm-button";
 
-export function People({ companyId, isAdmin }: { companyId: string; isAdmin: boolean }) {
+type Props = { companyId: string; userId: string; isAdmin: boolean };
+
+export function People({ companyId, userId, isAdmin }: Props) {
   const [people, setPeople] = useState<PeopleData>();
   const [loadError, setLoadError] = useState<string>();
   const [inviteError, setInviteError] = useState<string>();
@@ -49,6 +54,21 @@ export function People({ companyId, isAdmin }: { companyId: string; isAdmin: boo
     }
     setBusy(false);
   }
+
+  /** Después de cambiar algo de una persona. Si es uno mismo, también cambia el resto de la app. */
+  const update = async (id: string) => {
+    if (id === userId) checkAccess();
+    else await refresh();
+  };
+  const setRole = async (id: string, role: Role) => {
+    await changeRole(companyId, id, role);
+    await update(id);
+  };
+  const remove = async (id: string) => {
+    await removeMember(companyId, id);
+    await update(id);
+  };
+  const admins = people?.members.filter(({ role }) => role === "admin").length;
 
   return (
     <div className="flex-1 overflow-y-auto px-4">
@@ -98,26 +118,53 @@ export function People({ companyId, isAdmin }: { companyId: string; isAdmin: boo
         )}
 
         <ul className="card mt-5 divide-y divide-edge px-5 empty:hidden">
-          {people?.members.map(({ user_id, email, role }) => (
-            <li key={user_id} className="flex items-center gap-4 py-4">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{email}</p>
-                <p className="text-sm text-faded">
-                  {role === "admin" ? "Administra la empresa" : "Miembro"}
-                </p>
-              </div>
-              {isAdmin && role === "member" && (
-                <ConfirmButton
-                  action="Quitar"
-                  subject={email}
-                  onConfirm={async () => {
-                    await removeMember(companyId, user_id);
-                    await refresh();
-                  }}
-                />
-              )}
-            </li>
-          ))}
+          {people?.members.map(({ user_id, email, role }) => {
+            const self = user_id === userId;
+            const last = role === "admin" && admins === 1;
+            return (
+              <li key={user_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-4">
+                <div className="min-w-0 flex-1 basis-60">
+                  <p className="truncate font-semibold">{email}</p>
+                  <p className="text-sm text-faded">
+                    {role === "admin" ? "Administra la empresa" : "Miembro"}
+                    {self && " (vos)"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-end">
+                  {isAdmin && role === "member" && (
+                    <ConfirmButton
+                      action="Hacer administrador"
+                      subject={`a ${email}`}
+                      warning="Va a poder ver todas las carpetas privadas."
+                      onConfirm={() => setRole(user_id, "admin")}
+                    />
+                  )}
+                  {isAdmin && role === "admin" && (
+                    <ConfirmButton
+                      action={self ? "Dejar de administrar" : "Quitar como administrador"}
+                      subject={self ? undefined : `a ${email}`}
+                      disabled={last}
+                      onConfirm={() => setRole(user_id, "member")}
+                    />
+                  )}
+                  {(isAdmin || self) && (
+                    <ConfirmButton
+                      action={self ? "Salir de la empresa" : "Quitar de la empresa"}
+                      subject={self ? undefined : `a ${email}`}
+                      disabled={last}
+                      onConfirm={() => remove(user_id)}
+                    />
+                  )}
+                </div>
+                {isAdmin && last && (
+                  <p className="w-full text-sm text-faded">
+                    Sos la única persona que administra la empresa. Para dejar de hacerlo o irte,
+                    primero hacé administrador a alguien más.
+                  </p>
+                )}
+              </li>
+            );
+          })}
           {people?.invitations.map(({ id, email }) => (
             <li key={id} className="flex items-center gap-4 py-4">
               <div className="min-w-0 flex-1">

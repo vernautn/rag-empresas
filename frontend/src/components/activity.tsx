@@ -16,7 +16,10 @@ const ACTIONS: Record<ActivityAction, string> = {
   document_moved: "Documentos movidos",
   document_deleted: "Documentos borrados",
   member_joined: "Personas que entraron",
+  member_left: "Personas que salieron",
   member_removed: "Personas quitadas",
+  admin_granted: "Administradores nombrados",
+  admin_revoked: "Administradores que dejaron de serlo",
   company_created: "Creación de la empresa",
 };
 
@@ -196,6 +199,23 @@ function sentence(entry: ActivityEntry): ReactNode {
       return "creó la empresa";
     case "member_joined":
       return "entró a la empresa";
+    case "member_left":
+      return "salió de la empresa";
+    case "admin_granted":
+      return (
+        <>
+          hizo administrador a <strong>{entry.person_email}</strong>
+        </>
+      );
+    case "admin_revoked":
+      // Sin nadie más: dejó de serlo por su cuenta.
+      return entry.person_email ? (
+        <>
+          quitó como administrador a <strong>{entry.person_email}</strong>
+        </>
+      ) : (
+        "dejó de administrar la empresa"
+      );
     case "member_removed":
       return (
         <>

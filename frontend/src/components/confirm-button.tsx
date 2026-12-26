@@ -7,12 +7,15 @@ type Props = {
   /** Verbo de la acción, por ejemplo "Borrar". */
   action: string;
   /** Sobre qué actúa, para lectores de pantalla. */
-  subject: string;
+  subject?: string;
+  /** Lo que hay que saber antes de confirmar algo que sí se puede deshacer. */
+  warning?: string;
+  disabled?: boolean;
   onConfirm: () => Promise<void>;
 };
 
-/** Pide una confirmación en el mismo lugar antes de hacer algo que no se puede deshacer. */
-export function ConfirmButton({ action, subject, onConfirm }: Props) {
+/** Pide una confirmación en el mismo lugar antes de hacer algo importante. */
+export function ConfirmButton({ action, subject, warning, disabled, onConfirm }: Props) {
   const [step, setStep] = useState<"idle" | "asking" | "busy">("idle");
   const [error, setError] = useState<string>();
 
@@ -32,20 +35,22 @@ export function ConfirmButton({ action, subject, onConfirm }: Props) {
       {step === "idle" ? (
         <button
           type="button"
-          aria-label={`${action} ${subject}`}
+          aria-label={subject && `${action} ${subject}`}
+          disabled={disabled}
           onClick={() => setStep("asking")}
-          className="rounded-full px-3 py-1.5 font-medium text-faded transition-colors hover:bg-soft hover:text-ink"
+          className="rounded-full px-3 py-1.5 font-medium text-faded transition-colors enabled:hover:bg-soft enabled:hover:text-ink disabled:opacity-50"
         >
           {action}
         </button>
       ) : (
-        <span className="flex animate-appear gap-1">
+        <span className="flex animate-appear flex-wrap items-center justify-end gap-1">
+          {warning && <span className="px-2 font-medium">{warning}</span>}
           <button
             type="button"
             autoFocus
             disabled={step === "busy"}
             onClick={confirm}
-            className="rounded-full bg-fault px-3 py-1.5 font-bold text-white disabled:opacity-50"
+            className={`rounded-full px-3 py-1.5 font-bold text-white disabled:opacity-50 ${warning ? "bg-pen" : "bg-fault"}`}
           >
             Sí, {action.toLowerCase()}
           </button>

@@ -71,7 +71,7 @@ API en http://localhost:8000.
 | --- | --- |
 | `GET /health` | Dice si está encendida |
 | `GET /environment` | Responde `pruebas` en el entorno de pruebas, y avisa si la IA es la simulada; en producción no existe |
-| `POST /companies` | Crea una empresa; quien la crea queda como administrador. Hasta 5 por persona |
+| `POST /companies` | Crea una empresa; quien la crea queda como administrador. Cada persona puede crear hasta 5 |
 | `GET /companies` | Lista las empresas del usuario |
 | `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta |
 | `GET /companies/{company_id}/documents` | Lista los documentos que el usuario puede ver y su estado |
@@ -90,11 +90,16 @@ API en http://localhost:8000.
 | `GET /companies/{company_id}/people` | Lista los miembros y, a los administradores, las invitaciones pendientes |
 | `POST /companies/{company_id}/invitations` | Invita a un correo (administradores) |
 | `DELETE /companies/{company_id}/invitations/{invitation_id}` | Cancela una invitación (administradores) |
-| `DELETE /companies/{company_id}/members/{user_id}` | Quita a un miembro (administradores) |
+| `PATCH /companies/{company_id}/members/{user_id}` | Le da o le saca el rol de administrador a alguien (administradores) |
+| `DELETE /companies/{company_id}/members/{user_id}` | Quita a alguien de la empresa (administradores); cualquiera puede quitarse a sí mismo |
+| `GET /companies/{company_id}/activity` | Muestra quién hizo qué, del más nuevo al más viejo y por páginas; se puede filtrar por persona y por tipo (administradores) |
+| `GET /companies/{company_id}/activity/summary` | Dice desde cuándo hay registro y quiénes aparecen (administradores) |
 | `GET /companies/{company_id}/usage` | Muestra lo usado en el mes y los límites (administradores) |
 | `GET /invitations` | Lista las invitaciones que recibió el usuario |
 | `POST /invitations/{invitation_id}/accept` | Acepta una invitación y suma al usuario como miembro |
 | `DELETE /invitations/{invitation_id}` | Rechaza una invitación |
+
+Una empresa nunca se queda sin administrador: la base rechaza cualquier cambio que la deje así, también desde el panel de Supabase o al borrar una cuenta.
 
 Las invitaciones no envían correos: la persona la ve al ingresar con ese mismo correo, ya confirmado.
 
@@ -107,6 +112,7 @@ El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al
 ### Seguridad
 
 - **Datos:** solo el backend lee y escribe en la base; con la clave pública de la web no se accede a ninguna tabla. Cada ruta revisa la sesión, la empresa y las carpetas.
+- **Registro de actividad:** cada cambio y su anotación los hace una misma función de la base. La clave del backend solo puede leer el registro, y no puede hacer esos cambios por otro lado.
 - **Archivos subidos:** se abren en un proceso aparte, con tope de memoria (1 GB) y de tiempo (90 segundos), porque un archivo chico puede estar armado para agotar el servidor. Ver `app/sandbox.py`.
 - **Pedidos:** hay un tamaño máximo, y cada persona puede tener hasta 4 pedidos lentos a la vez. Ver `app/limits.py`.
 - **Contraseñas:** al menos 8 caracteres, con letras y números. Lo piden la web y Supabase; lo de Supabase se configura en su panel (Authentication > Sign In / Providers > Email), no en este repositorio.

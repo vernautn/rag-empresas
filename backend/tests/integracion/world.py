@@ -113,10 +113,10 @@ class World:
             self.join(company, member)
         return company
 
-    def join(self, company: Company, person: Person) -> None:
+    def join(self, company: Company, person: Person, role: str = "member") -> None:
         self.sql.execute(
-            "insert into public.company_members (company_id, user_id) values (%s, %s)",
-            (company.id, person.id),
+            "insert into public.company_members (company_id, user_id, role) values (%s, %s, %s)",
+            (company.id, person.id, role),
         )
 
     def folder(self, admin: Person, company: Company, name: str, *allowed: Person) -> str:

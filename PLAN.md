@@ -225,22 +225,24 @@ Punta a punta:
 
 **La garantía va en la base**, no en el código: una regla que se comprueba al cerrar cada transacción rechaza cualquier cambio que deje una empresa sin administrador, venga de la app, del panel de Supabase o de borrar una cuenta.
 
-- [ ] **T3.1 La regla en la base**
+- [x] **T3.1 La regla en la base**
   1. No se puede sacar el rol, quitar ni borrar la cuenta del último administrador.
   2. Dos administradores que se quitan el rol **uno al otro al mismo tiempo**: uno de los dos pedidos falla.
   3. Borrar una empresa entera sigue siendo posible.
   4. El tope de 5 empresas pasa a contar las **creadas**. Las actuales se asignan a su administrador de hoy.
-- [ ] **T3.2 Nombrar y quitar**
+- [x] **T3.2 Nombrar y quitar**
   1. Solo un administrador puede nombrar a un miembro, sacarle el rol a otro administrador o quitarlo de la empresa (D8).
   2. Puede dejar de ser administrador por su cuenta si queda otro.
   3. El permiso se vuelve a comprobar dentro de la transacción: si le sacaron el rol un instante antes, su pedido falla.
   4. A quien pierde el rol se le corta el acceso en el siguiente pedido, sin esperar a que vuelva a ingresar. De las carpetas privadas conserva solo las que tenga asignadas.
   5. Aceptar una invitación devuelve el rol verdadero. Hoy siempre dice "miembro".
-- [ ] **T3.3 Pantalla Personas**
+  - Se agregó "Salir de la empresa", para cualquiera: el registro ya preveía anotar quién salió, y no había forma de irse.
+  - A quien le sacan el rol le quedan las carpetas privadas que tenía asignadas de antes, aunque alguien las haya cambiado mientras era administrador.
+- [x] **T3.3 Pantalla Personas**
   1. Acciones "Hacer administrador", "Quitar como administrador" y "Quitar de la empresa", con confirmación.
   2. Al nombrar, avisa: "Va a poder ver todas las carpetas privadas".
   3. Con un solo administrador, la acción aparece deshabilitada y explica por qué.
-  4. Si te sacan el rol con la app abierta, los menús se actualizan y el mensaje es claro.
+  4. Si te sacan el rol con la app abierta, los menús se actualizan y el mensaje es claro. Se nota al volver a la pestaña o al intentar algo que ya no se puede.
 
 Punta a punta:
 

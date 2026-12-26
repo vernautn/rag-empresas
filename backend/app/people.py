@@ -3,19 +3,26 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import AfterValidator, BaseModel, EmailStr
-from supabase import PostgrestAPIError
+from supabase import Client, PostgrestAPIError
 
-from app.auth import AdminDep, MembershipDep, SupabaseDep, UserDep
+from app.auth import ONLY_ADMINS, AdminDep, Membership, MembershipDep, SupabaseDep, UserDep
 from app.companies import Company
 from app.db import UNIQUE_VIOLATION
 
 router = APIRouter(tags=["personas"])
 
 
+type Role = Literal["admin", "member"]
+
+
 class Person(BaseModel):
     user_id: UUID
     email: str
-    role: Literal["admin", "member"]
+    role: Role
+
+
+class NewRole(BaseModel):
+    role: Role
 
 
 class Invitation(BaseModel):
@@ -86,11 +93,14 @@ def cancel_invitation(
 
 
 @router.delete("/companies/{company_id}/members/{user_id}", status_code=204)
-def remove_member(user_id: UUID, admin: AdminDep, supabase: SupabaseDep) -> None:
-    person = {"p_company_id": admin.company_id, "p_user_id": str(user_id)}
-    removed = supabase.rpc("remove_member", person | {"p_actor_id": admin.user_id}).execute().data
-    if not removed:  # Tampoco si es administrador: así la empresa nunca se queda sin ninguno.
-        raise HTTPException(404, "No se encontró a esa persona entre los miembros")
+def remove_member(user_id: UUID, membership: MembershipDep, supabase: SupabaseDep) -> None:
+    """Un administrador puede sacar a cualquiera. Los demás, solo irse."""
+    _change(supabase, "remove_member", membership, user_id)
+
+
+@router.patch("/companies/{company_id}/members/{user_id}", status_code=204)
+def change_role(user_id: UUID, body: NewRole, admin: AdminDep, supabase: SupabaseDep) -> None:
+    _change(supabase, "set_member_role", admin, user_id, p_role=body.role)
 
 
 @router.get("/invitations", response_model=list[ReceivedInvitation])
@@ -128,7 +138,7 @@ def accept_invitation(
         )
     if not companies:
         raise HTTPException(404, "Esa invitación ya no está disponible")
-    return companies[0] | {"is_admin": False}
+    return companies[0]
 
 
 @router.delete("/invitations/{invitation_id}", status_code=204)
@@ -139,6 +149,28 @@ def decline_invitation(
         supabase.table("company_invitations").delete().eq("id", str(invitation_id)).eq(
             "email", user.confirmed_email
         ).execute()
+
+
+# Lo que contestan las funciones de la base, que vuelven a mirar los permisos al hacer el cambio.
+REJECTIONS = {
+    "forbidden": (403, ONLY_ADMINS),
+    "missing": (404, "Esa persona ya no está en la empresa"),
+    "last_admin": (
+        409,
+        "La empresa no puede quedarse sin administrador. Primero hacé administrador a alguien más.",
+    ),
+}
+
+
+def _change(
+    supabase: Client, function: str, actor: Membership, user_id: UUID, **more: str
+) -> None:
+    person = {"p_company_id": actor.company_id, "p_user_id": str(user_id)}
+    parameters = person | {"p_actor_id": actor.user_id} | more
+    result = supabase.rpc(function, parameters).execute().data
+    if result != "done":
+        status, message = REJECTIONS[result]
+        raise HTTPException(status, message)
 
 
 def _members(supabase: SupabaseDep, company_id: str) -> list[dict]:

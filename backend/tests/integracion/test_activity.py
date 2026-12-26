@@ -93,13 +93,15 @@ def test_what_fails_is_not_recorded(
     attempts = [
         (caro, "DELETE", f"{documents}/{document}", {}, 403),
         (caro, "PATCH", f"{documents}/{document}", {"json": {"folder_id": None}}, 403),
-        (caro, "DELETE", f"{members}/{caro.id}", {}, 403),
+        (caro, "DELETE", f"{members}/{ana.id}", {}, 403),
         (caro, "POST", documents, {"files": files, "data": {"folder_id": folder}}, 404),
         (eva, "DELETE", f"{documents}/{document}", {}, 404),
         (eva, "DELETE", foreign, {}, 404),
         (eva, "PATCH", foreign, {"json": {"folder_id": None}}, 404),
         (ana, "PATCH", f"{documents}/{document}", {"json": {"folder_id": str(uuid4())}}, 404),
-        (ana, "DELETE", f"{members}/{ana.id}", {}, 404),
+        (ana, "DELETE", f"{members}/{ana.id}", {}, 409),
+        (ana, "PATCH", f"{members}/{ana.id}", {"json": {"role": "member"}}, 409),
+        (caro, "PATCH", f"{members}/{caro.id}", {"json": {"role": "admin"}}, 403),
         (ana, "DELETE", f"{members}/{eva.id}", {}, 404),
         (ana, "POST", documents, {"files": {"file": ("a.exe", b"MZ")}}, 415),
         (ana, "POST", f"/invitations/{invitation}/accept", {}, 404),
@@ -132,6 +134,9 @@ def test_without_a_record_there_is_no_change(world: World, client: TestClient) -
     attempts: list[Callable[[], httpx.Response]] = [
         lambda: request(client, ana, "PATCH", document, json={"folder_id": folder}),
         lambda: request(client, ana, "DELETE", f"{company.url}/members/{caro.id}"),
+        lambda: request(
+            client, ana, "PATCH", f"{company.url}/members/{caro.id}", json={"role": "admin"}
+        ),
         lambda: request(client, eva, "POST", f"/invitations/{invitation}/accept"),
         lambda: request(client, eva, "POST", "/companies", json={"name": world.tag}),
         lambda: request(
