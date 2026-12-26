@@ -123,13 +123,17 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 - [x] **T0.4 Todo junto en GitHub**
   - En cada subida a la rama corren todas las pruebas, con Supabase dentro de la máquina de GitHub. Sin claves de producción.
   - Criterios: un test roto deja la subida en rojo; las herramientas externas van fijadas a una versión exacta; una subida nueva cancela la corrida anterior.
-- [ ] **T0.5 Documentos trabados al reiniciar**
+- [x] **T0.5 Documentos trabados al reiniciar**
   - Al arrancar, lo que quedó a medio leer pasa a "No se pudo leer", con el motivo, y se devuelve su cupo.
   - Prueba: cortar el servidor mientras lee y volver a prenderlo.
+  - Empieza a funcionar en producción cuando se aplique su migración. Hasta entonces la API prende igual y lo anota en el registro.
 - [ ] **T0.6 Perder el acceso a una carpeta también tapa lo viejo** (D14)
   - Apareció al revisar T0.2: quien pierde una carpeta privada ya no ve sus documentos, pero en sus chats quedan las respuestas y los archivos armados con ellos, y ese texto se le vuelve a mandar a la IA.
   - Criterios: si alguna fuente guardada está en una carpeta que la persona no ve, no se le muestra la respuesta, no se baja ni se previsualiza el archivo y no se le manda ese texto a la IA. Si recupera el acceso, vuelve a verlos.
   - Es parcial: hoy solo se guardan las fuentes citadas, y se pierden si se borra el documento. T2.3 lo completa.
+- [ ] **T0.7 Que cuente lo que la IA ya leyó**
+  - Apareció al revisar T0.5: si la IA lee varias páginas de un documento y falla en la última, hoy no se descuenta nada del límite, aunque ya trabajó. Repetirlo gasta IA sin que se note.
+  - Criterios: el documento cuenta si la IA contestó al menos un pedido para leerlo. Si no contestó ninguno, se sigue devolviendo.
 
 ---
 
@@ -150,7 +154,7 @@ Tareas:
   3. Lo guardado no se puede leer sin la clave: ni el contenido, ni los nombres de los archivos.
   4. Si algo falla (base caída, archivo faltante, depósito lleno), **termina en error** y esa copia no figura como válida. Nunca queda una a medias que parezca buena.
   5. La segunda copia no vuelve a bajar los archivos que ya estaban.
-  6. Ni la copia, ni las claves, ni nombres de documentos aparecen en el repositorio, en los registros o en los archivos que guarda GitHub. Un test falla si se intenta subir una copia al repositorio.
+  6. Ni la copia, ni las claves, ni nombres de documentos aparecen en el repositorio, en los registros o en los archivos que guarda GitHub. Un test falla si se intenta subir una copia al repositorio, y el que busca claves (`backend/tests/test_workflow.py`) reconoce también las que usa esta etapa: del depósito, de `rclone`, de cifrado y la contraseña de la base.
   7. Informa cuántos MB bajó de Supabase, para vigilar el límite de 5 GB. Solo la base lo alcanzaría con unos 15 mil fragmentos de texto: ahí hay que pasar a copias semanales o al plan pago.
 - [ ] **T1.2 Restaurar en una base de prueba**
   1. Un comando restaura la copia elegida en una base **vacía** y compara contra el inventario: mismas filas, mismas huellas, ningún archivo faltante.
@@ -164,6 +168,7 @@ Tareas:
   3. Si una copia falla, llega un correo de GitHub. Otra tarea, separada, controla que la última no tenga más de 36 horas, por si la copia ni siquiera arrancó.
   4. Conserva 30 diarias y 12 mensuales. Un archivo se elimina solo cuando ninguna copia conservada lo necesita.
   5. Las claves están en un entorno de GitHub que solo puede usar `main`.
+  6. Un test lo controla en todos los flujos que usen claves: el entorno es obligatorio, los disparadores salen de una lista cerrada (nunca `pull_request`, `workflow_run` ni comentarios), ningún texto de afuera entra en un comando (tampoco en `script` ni `shell`), no hay herramientas sin versión fija y no se guarda la carpeta entera como archivo de GitHub.
 - [ ] **T1.4 Guía para una emergencia**: `docs/restaurar.md`, paso a paso para alguien no técnico, probada siguiéndola al pie de la letra en la base de prueba. Incluye lo que la copia **no** trae: ajustes del panel de Supabase y claves.
 - [ ] **T1.5 Primera copia real.** Con tu autorización y las claves cargadas por vos. Es la única tarea que lee producción. Termina con una restauración comprobada en la base de prueba, que después se borra.
 

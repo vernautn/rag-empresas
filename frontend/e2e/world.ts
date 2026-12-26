@@ -57,6 +57,14 @@ export class World {
     return email;
   }
 
+  /** Deja sus documentos como si la API se hubiera cortado mientras los leía. */
+  async stopReading() {
+    const companies = this.admin.from("companies").select("id").eq("name", this.company);
+    const { data: company } = await companies.single().throwOnError();
+    const documents = this.admin.from("documents").update({ status: "processing" });
+    await documents.eq("company_id", company.id).throwOnError();
+  }
+
   async clean() {
     const { admin, tag } = this;
     const mine = `%${tag}%`;

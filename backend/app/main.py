@@ -1,9 +1,13 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.companies import router as companies_router
 from app.config import app_env, get_settings
 from app.conversations import router as conversations_router
+from app.documents import fail_interrupted
 from app.documents import router as documents_router
 from app.folders import router as folders_router
 from app.limits import BodyLimit, SecurityHeaders
@@ -14,8 +18,16 @@ from app.usage import router as usage_router
 # Al arrancar, y no en el primer pedido: con las claves mal puestas, el servidor no prende.
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Antes de recibir pedidos: lo que está sin terminar es de antes, y no algo recién subido.
+    fail_interrupted()
+    yield
+
+
 # Sin la documentación automática, que le muestra a cualquiera todas las rutas.
-app = FastAPI(title="RAG Empresas API", version="0.1.0", openapi_url=None)
+app = FastAPI(title="RAG Empresas API", version="0.1.0", openapi_url=None, lifespan=lifespan)
 app.add_middleware(BodyLimit)
 app.add_middleware(SecurityHeaders)
 app.add_middleware(

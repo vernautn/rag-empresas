@@ -39,8 +39,8 @@ def held(sql: psycopg.Connection, table: str, count: int) -> Iterator[None]:
         )
 
 
-def wait_until(condition: Callable[[], bool]) -> bool:
-    deadline = monotonic() + SECONDS
+def wait_until(condition: Callable[[], bool], seconds: float = SECONDS) -> bool:
+    deadline = monotonic() + seconds
     while not condition():
         if monotonic() > deadline:
             return False

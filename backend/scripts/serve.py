@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -19,7 +20,18 @@ def main(arguments: list[str] | None = None) -> None:
     chosen = os.environ.setdefault("APP_ENV", environment)
     if chosen != environment:
         sys.exit(f'Este comando es para "{environment}", pero APP_ENV dice "{chosen}".')
-    uvicorn.run("app.main:app", app_dir=str(BACKEND), port=PORTS[environment])
+    port = PORTS[environment]
+    # Uvicorn se fija recién después de arrancar la app, que da por perdido lo que se está leyendo.
+    if is_taken(port):
+        sys.exit(f"Ya hay algo prendido en el puerto {port}. Si es la API, ya la podés usar.")
+    uvicorn.run("app.main:app", app_dir=str(BACKEND), port=port)
+
+
+def is_taken(port: int) -> bool:
+    """Prueba conectarse, y no tomar el puerto: en Windows, dos programas pueden tomar el mismo."""
+    with socket.socket() as probe:
+        probe.settimeout(1)  # Windows tarda en decir que no hay nadie.
+        return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
 if __name__ == "__main__":

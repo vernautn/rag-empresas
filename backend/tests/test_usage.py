@@ -111,6 +111,31 @@ def test_deleting_a_document_halfway_counts(
     assert len(embedded) == (moment == "reading")  # Borrado antes de su turno, no se lee.
 
 
+@pytest.mark.parametrize("counts", [False, True], ids=["sin leerlo", "después de leerlo"])
+def test_deleting_a_document_halfway_does_not_count_if_the_ai_did_nothing(
+    client: TestClient, db: FakeSupabase, ai: FakeAI, monkeypatch: pytest.MonkeyPatch, counts: bool
+) -> None:
+    def delete_and_fail(*_: object) -> None:
+        db.tables["documents"].clear()
+        raise AIError("IA saturada", counts=counts)
+
+    monkeypatch.setattr(ai, "embed_documents", delete_and_fail)
+    assert upload(client).status_code == 202
+    assert db.used["documents"] == counts
+
+
+def test_deleting_a_document_that_could_not_be_saved_does_not_count(
+    client: TestClient, db: FakeSupabase
+) -> None:
+    def delete_and_fail(*_: object) -> None:
+        db.tables["documents"].clear()
+        raise RuntimeError("falla simulada")
+
+    db.storage.from_ = lambda _bucket: SimpleNamespace(upload=delete_and_fail)
+    assert upload(client).status_code == 502
+    assert db.used["documents"] == 0
+
+
 def test_deleting_the_chat_halfway_counts(
     client: TestClient, db: FakeSupabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:

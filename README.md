@@ -102,7 +102,7 @@ Salvo las dos primeras, todas requieren `Authorization: Bearer <token de Supabas
 
 Cada empresa tiene un plan con límites por mes de preguntas, archivos armados y documentos subidos. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429.
 
-El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, ese documento queda sin terminar y hay que volver a subirlo.
+El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al volver a prender los documentos sin terminar quedan como "No se pudo leer", se devuelve su cupo y hay que volver a subirlos. Si en ese momento la base no responde, la API prende igual, lo anota en el registro y lo resuelve en el próximo arranque.
 
 ### Seguridad
 
@@ -124,7 +124,7 @@ Son dos grupos, y cada uno se corre con su comando, desde `backend/`:
 ```
 
 - **Rápidos:** usan una imitación de la base en memoria. El primer comando corre solo estos.
-- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos dos minutos.
+- **De integración:** usan la base, el login y los archivos del entorno de pruebas; lo único simulado es la IA. Prueban lo que la imitación no puede: permisos, aislamiento entre empresas y pedidos simultáneos. Necesitan el entorno creado y prendido (ver [Entorno de pruebas](#entorno-de-pruebas)); si no, fallan y dicen qué hacer. Cada test crea sus propios datos y los borra al terminar. Tardan unos cuatro minutos.
 
 Al agregar una ruta que recibe un identificador, hay que sumarla a la lista de `backend/tests/integracion/test_isolation.py`: hasta entonces, ese test falla.
 
@@ -157,7 +157,7 @@ Si algo falla, en `frontend/test-results/` quedan la última pantalla y el paso 
 
 En cada subida, GitHub corre todos los tests de arriba en una máquina suya, con su propia base de pruebas y la IA simulada. No usa ninguna clave. Una subida que solo cambia documentación (`.md`) no los corre.
 
-**Ver si pasó:** entrá a [Actions](https://github.com/vernautn/rag-empresas/actions). Arriba de todo está la última subida:
+**Ver si pasó:** entrá a [Actions](https://github.com/vernautn/rag-empresas/actions). Antes ingresá a GitHub con tu cuenta: el repositorio es privado y, sin sesión, ese enlace muestra "404". Arriba de todo está la última subida:
 
 - **Tilde verde:** pasó todo.
 - **Círculo amarillo:** todavía está corriendo.

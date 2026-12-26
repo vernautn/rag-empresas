@@ -56,6 +56,7 @@ class FakeQuery:
         self.db, self.name = db, table
         self.action, self.payload = "select", None
         self.filters: list[tuple[str, object]] = []
+        self.excluded: list[tuple[str, object]] = []
         self.allowed: tuple[str, list] | None = None
         self.any_of: str | None = None
         self.window: tuple[int, int] | None = None
@@ -78,6 +79,10 @@ class FakeQuery:
 
     def eq(self, column: str, value: object) -> "FakeQuery":
         self.filters.append((column, value))
+        return self
+
+    def neq(self, column: str, value: object) -> "FakeQuery":
+        self.excluded.append((column, value))
         return self
 
     def in_(self, column: str, values: list) -> "FakeQuery":
@@ -131,6 +136,7 @@ class FakeQuery:
             return SimpleNamespace(data=[dict(row) for row in new])
 
         found = [r for r in rows if all(r[c] == v for c, v in self.filters)]
+        found = [r for r in found if all(r[c] != v for c, v in self.excluded)]
         if self.allowed:
             column, values = self.allowed
             found = [r for r in found if r[column] in values]
@@ -327,6 +333,13 @@ class FakeSupabase:
 
     def _rpc_refund_quota(self, company_id: str, kind: str) -> None:
         self.used[kind] -= 1
+
+    def _rpc_fail_interrupted_documents(self, message: str) -> int:
+        found = [d for d in self.tables["documents"] if d["status"] in ("pending", "processing")]
+        for document in found:
+            document.update(status="failed", error_message=message)
+        self.used["documents"] -= len(found)
+        return len(found)
 
     def _save_exchange(self, params: dict) -> list[dict]:
         conversation_id = params["p_conversation_id"]

@@ -12,6 +12,7 @@ from supabase import Client
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
+from app.db import connect
 from app.extraction import EXTENSIONS, detect_type, extract_pages, rejection_reason
 from app.folders import visible_folders
 from app.limits import FILE_TOO_LARGE, MAX_FILE_BYTES, SlowRequest
@@ -24,6 +25,8 @@ router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos
 
 BUCKET = "documents"
 INSERT_BATCH = 500
+INTERRUPTED = "Se cortó la lectura porque se reinició el servidor. Borralo y volvé a subirlo."
+STARTUP_SECONDS = 10  # La base corta a los 8: al dejar de esperar, ya no está cambiando nada.
 COLUMNS = (
     "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, folder_id"
 )
@@ -94,14 +97,15 @@ def upload_document(
             .execute()
             .data[0]
         )
-        try:
-            supabase.storage.from_(BUCKET).upload(
-                storage_path, content, {"content-type": mime_type}
-            )
-        except Exception as error:
-            logger.exception("No se pudo guardar el documento %s", document_id)
-            supabase.table("documents").delete().eq("id", document_id).execute()
-            raise HTTPException(502, "No se pudo guardar el archivo") from error
+    try:
+        supabase.storage.from_(BUCKET).upload(storage_path, content, {"content-type": mime_type})
+    except Exception as error:
+        logger.exception("No se pudo guardar el documento %s", document_id)
+        deleted = supabase.table("documents").delete().eq("id", document_id).execute().data
+        # Si ya figuraba como fallido, el cupo lo devolvió otro servidor al arrancar.
+        if [row["status"] for row in deleted] != ["failed"]:
+            refund(supabase, membership.company_id, "documents")
+        raise HTTPException(502, "No se pudo guardar el archivo") from error
 
     background_tasks.add_task(_process_in_turn, supabase, ai, document)
     return _for_user(document, membership)
@@ -205,6 +209,22 @@ def _for_user(document: dict, membership: Membership) -> dict:
     return document | {"can_delete": _can_delete(document, membership)}
 
 
+def fail_interrupted() -> None:
+    """Al arrancar, da por fallido lo que quedó sin leer. Si no puede, el servidor prende igual."""
+    try:
+        failed = (
+            connect(STARTUP_SECONDS)
+            .rpc("fail_interrupted_documents", {"p_message": INTERRUPTED})
+            .execute()
+            .data
+        )
+    except Exception:  # La base todavía no responde, o le falta la migración.
+        logger.exception("No se pudo revisar qué quedó a medio leer. Sigue así hasta otro arranque.")
+        return
+    if failed:
+        logger.warning("Documentos que quedaron a medio leer y pasaron a fallidos: %s", failed)
+
+
 async def _process_in_turn(supabase: Client, ai: GeminiAI, document: dict) -> None:
     async with _processing_by_company[document["company_id"]]:
         await to_thread.run_sync(process_document, supabase, ai, document, limiter=_processing)
@@ -215,15 +235,24 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
     document_id = document["id"]
 
     def set_status(status: str, error_message: str | None = None) -> bool:
-        """Dice si el documento sigue existiendo: lo pueden borrar en cualquier momento."""
+        """Dice si lo cambió. No puede si lo borraron, ni si ya es fallido: otro servidor arrancó
+        mientras tanto, lo dio por perdido y devolvió su cupo.
+        """
         updated = (
             supabase.table("documents")
             .update({"status": status, "error_message": error_message})
             .eq("id", document_id)
+            .neq("status", "failed")
             .execute()
             .data
         )
         return bool(updated)
+
+    def exists() -> bool:
+        return bool(supabase.table("documents").select("id").eq("id", document_id).execute().data)
+
+    def delete_chunks() -> None:
+        supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
 
     try:
         if not set_status("processing"):
@@ -257,18 +286,21 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             supabase.table("document_chunks").insert(
                 rows[start : start + INSERT_BATCH]
             ).execute()
-        set_status("ready")
+        if not set_status("ready"):
+            delete_chunks()
     except ExtractionError as error:
         set_status("failed", str(error))
     except AIError as error:
-        set_status("failed", str(error))
-        if not error.counts:
+        changed = set_status("failed", str(error))
+        # Si no lo cambió y sigue estando, otro servidor ya devolvió su cupo. Si además lo borraron,
+        # no se distingue y se devuelve uno de más: tienen que coincidir dos servidores.
+        if not error.counts and (changed or not exists()):
             refund(supabase, document["company_id"], "documents")
     except Exception:
         logger.exception("Falló el procesamiento del documento %s", document_id)
         # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
-        exists = set_status("failed", "Error interno al procesar el documento.")
-        supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
+        changed = set_status("failed", "Error interno al procesar el documento.")
+        delete_chunks()
         # Si lo borraron a mitad de camino cuenta igual: la IA ya lo había leído.
-        if exists:
+        if changed:
             refund(supabase, document["company_id"], "documents")

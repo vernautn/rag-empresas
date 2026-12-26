@@ -85,9 +85,12 @@ def ai() -> FakeAI:
 
 
 @pytest.fixture
-def client(ai: FakeAI) -> Iterator[TestClient]:
-    from app.main import app  # Recién acá, porque al importarla lee las claves.
+def client(ai: FakeAI, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    from app import main  # Recién acá, porque al importarla lee las claves.
 
+    # Alcanza a los documentos de todas las empresas, y no solo a los del test: se prueba aparte.
+    monkeypatch.setattr(main, "fail_interrupted", lambda: None)
+    app = main.app
     app.dependency_overrides[get_ai] = lambda: ai
     # Con "with", los pedidos simultáneos corren en un solo servidor, como de verdad.
     with TestClient(app) as client:

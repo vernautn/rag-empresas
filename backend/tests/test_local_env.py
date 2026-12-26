@@ -1,4 +1,5 @@
 import json
+import socket
 from pathlib import Path
 
 import pytest
@@ -187,6 +188,8 @@ def test_serve_sets_the_environment_and_its_port(monkeypatch: pytest.MonkeyPatch
         "run",
         lambda _app, *, port, **_: ports.update({serve.os.environ["APP_ENV"]: port}),
     )
+    # En esta computadora pueden estar prendidas las de verdad.
+    monkeypatch.setattr(serve, "is_taken", lambda _port: False)
     for environment in ("pruebas", "produccion"):
         monkeypatch.delenv("APP_ENV", raising=False)
         serve.main([environment])
@@ -201,6 +204,25 @@ def test_serve_does_not_change_an_environment_already_chosen(
 
     with pytest.raises(SystemExit, match="APP_ENV"):
         serve.main(["produccion"])
+
+
+@pytest.mark.parametrize("taken", [True, False], ids=["ocupado", "libre"])
+def test_serve_does_not_start_twice(taken: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """La segunda daría por perdido lo que la primera está leyendo, y recién después fallaría."""
+    started = []
+    monkeypatch.setattr(serve.uvicorn, "run", lambda _app, *, port, **_: started.append(port))
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))  # Uno cualquiera: el 8010 puede estar en uso.
+        port = other.getsockname()[1]
+        monkeypatch.setitem(serve.PORTS, "pruebas", port)
+        if taken:
+            other.listen()
+            with pytest.raises(SystemExit, match=f"Ya hay algo prendido en el puerto {port}"):
+                serve.main(["pruebas"])
+        else:
+            serve.main(["pruebas"])
+
+    assert started == ([] if taken else [port])
 
 
 def test_real_and_test_servers_do_not_share_ports() -> None:
