@@ -47,4 +47,15 @@ test.describe("en una pantalla donde no entra todo", () => {
     await expect(source).toBeHidden();
     await expect(reveal).toBeVisible();
   });
+
+  test("si después la ventana se achica, la barra no vuelve a taparla", async ({ page, world }) => {
+    await logIn(page, await world.office(), world.password);
+    const answer = await ask(page, "¿Cuánto cuesta el tornillo?");
+    const source = await openSource(page, answer, PRICES.name, PRICE);
+
+    await page.setViewportSize({ width: 800, height: 1100 }); // Una tablet que se gira.
+    await source.getByRole("button", { name: "Cerrar panel" }).click();
+    await expect(source).toBeHidden();
+    await expect(page.getByRole("button", { name: "Mostrar barra lateral" })).toBeVisible();
+  });
 });

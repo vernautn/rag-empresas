@@ -11,7 +11,9 @@ const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
 
 const run = (env = {}) =>
   new Promise((resolve) => {
-    const options = { cwd: join(import.meta.dirname, ".."), env: { ...process.env, ...env } };
+    // Con una clave inventada, para que no haga falta tener creado el entorno.
+    const keys = { SUPABASE_SECRET_KEY: "inventada", ...env };
+    const options = { cwd: join(import.meta.dirname, ".."), env: { ...process.env, ...keys } };
     execFile(process.execPath, [cli, "test"], options, (error, stdout, stderr) =>
       resolve({ failed: Boolean(error), output: stdout + stderr }),
     );
@@ -54,6 +56,7 @@ test("si la base es de otra computadora", async () => {
   const { failed, output } = await run({ SUPABASE_URL: "https://base.example.com" });
 
   assert.ok(failed);
-  assert.match(output, /SUPABASE_URL tiene que ser de esta computadora/);
+  // Con "Error:", porque Playwright también muestra el código, donde el mensaje está siempre.
+  assert.match(output, /Error: SUPABASE_URL tiene que ser de esta computadora/);
   assert.doesNotMatch(output, /Running|passed|skipped/);
 });

@@ -48,7 +48,9 @@ def connect() -> psycopg.Connection:
 
 
 def public_key() -> str:
-    return dotenv_values(ROOT / "frontend" / ".env.pruebas")["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]
+    # Como en las demás claves, lo que ya está definido le gana al archivo.
+    keys = dotenv_values(ROOT / "frontend" / ".env.pruebas") | os.environ
+    return keys["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]
 
 
 @lru_cache

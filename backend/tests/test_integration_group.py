@@ -33,7 +33,9 @@ def test_fails_if_the_database_is_off() -> None:
     with socket.socket() as reserved:  # Tiene el puerto, pero no atiende.
         reserved.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{reserved.getsockname()[1]}"
-        result = run_pytest(GROUP, SUPABASE_URL=url)
+        # Con claves inventadas, para que no haga falta tener creado el entorno.
+        keys = {"SUPABASE_URL": url, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "inventada"}
+        result = run_pytest(GROUP, **keys)
 
     assert_refused(result, "scripts.local_env crear")
     # Crearla borra lo que haya: antes ofrece prenderla.

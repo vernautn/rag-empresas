@@ -67,7 +67,8 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
   function closePanel() {
     setShown(undefined);
-    if (sidebarWaiting) toggleSidebar(true);
+    // Más angosta, la barra va encima del contenido: ahí queda cerrada.
+    if (sidebarWaiting) toggleSidebar(isWide());
   }
 
   function toggleSidebar(open: boolean) {

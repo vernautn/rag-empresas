@@ -32,8 +32,10 @@ Una sola vez, desde la raíz del repo:
 npm install                      # la herramienta de Supabase
 npm --prefix frontend install
 python -m venv backend\.venv
-.\backend\.venv\Scripts\python -m pip install -e "backend[dev]"
+.\backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
 ```
+
+Las librerías de Python están fijadas en `backend/requirements.txt`, para que esta computadora y GitHub usen las mismas. Para actualizarlas: con [uv](https://docs.astral.sh/uv/) instalado, desde `backend/`, corré el comando que está al principio de ese archivo con `--upgrade` al final, volvé a instalar y corré todos los tests.
 
 ### Entorno de pruebas
 
@@ -47,6 +49,7 @@ Con Docker Desktop abierto, desde `backend/`:
 La primera vez descarga las imágenes, que ocupan unos 5 GB en el disco; después tarda alrededor de un minuto. Las personas, contraseñas y documentos inventados están en `backend/scripts/sample_data.py`.
 
 - **Prender la app:** `.\.venv\Scripts\python scripts\serve.py pruebas` desde `backend/`, y `npm run dev:pruebas` desde `frontend/`.
+- **Reiniciar la web:** el control que evita mezclar los entornos corre al arrancar. Si agregás una variable `NEXT_PUBLIC_*` a `frontend/.env.local` con `dev:pruebas` prendido, reinicialo.
 - **Correos:** no salen de esta computadora. Se leen en http://localhost:54324.
 - **IA:** para preguntar o subir documentos, poné en `backend/.env.pruebas` una clave de Gemini que no sea la de producción. Volver a crear el entorno la conserva.
 - **IA simulada:** con `$env:SIMULATED_AI = "true"` antes de prender la API, no hace falta clave ni se gasta cupo. No entiende lo que lee: contesta copiando el renglón más parecido a la pregunta, y cada respuesta empieza con `[IA simulada]`. En producción, la API no arranca si se la piden.
@@ -149,3 +152,22 @@ npm test                          # rápidos: los controles para no mezclar prue
 `npm run e2e` prende la API y la web de pruebas, con la IA simulada, y las apaga al terminar aunque algo falle. Necesita la base de pruebas prendida y los puertos 3010 y 8010 libres; si no, falla y dice qué hacer. Cada prueba crea sus propios datos y los borra. Tarda un minuto y medio.
 
 Si algo falla, en `frontend/test-results/` quedan la última pantalla y el paso a paso, que se abre con `npx playwright show-trace` y la ruta del `trace.zip`.
+
+### Pruebas en GitHub
+
+En cada subida, GitHub corre todos los tests de arriba en una máquina suya, con su propia base de pruebas y la IA simulada. No usa ninguna clave. Una subida que solo cambia documentación (`.md`) no los corre.
+
+**Ver si pasó:** entrá a [Actions](https://github.com/vernautn/rag-empresas/actions). Arriba de todo está la última subida:
+
+- **Tilde verde:** pasó todo.
+- **Círculo amarillo:** todavía está corriendo.
+- **Cruz roja:** algo falló.
+- **Gris:** se cortó porque llegó otra subida después. Vale la más nueva.
+
+**Si quedó en rojo**, lo subido está guardado, pero no lo pases a `main` ni a producción hasta que quede en verde:
+
+1. Entrá a esa corrida y después a `pruebas`: el paso con la cruz es el que falló.
+2. Si es "Instalar las librerías" o "Crear la base de pruebas", puede haber sido un corte de internet: probá una vez con **Re-run jobs**.
+3. Si vuelve a fallar, o es otro paso, pasale a Claude el enlace de esa corrida y pedile que lo arregle.
+
+Si falló en el navegador, al pie de la corrida queda `test-results` durante 3 días, con la última pantalla y el paso a paso.
