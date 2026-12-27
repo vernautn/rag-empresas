@@ -50,10 +50,10 @@ Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apag
 
 Al 27/12/2026 están hechas las etapas 0 a 8, salvo T1.5, y todo está solo en esta rama. **Hasta terminar estos pasos, la app verdadera (`serve.py produccion`) se prende desde `main`:** con esta rama falla, porque a su base le faltan las tablas nuevas.
 
-1. Hacer la primera copia real y comprobar que se puede restaurar (T1.5, D2 y D3).
+1. Hacer la primera copia real y comprobar que se puede restaurar (T1.5, D2 y D3). El 27/12/2026 dijiste que la app verdadera tiene solo pruebas: mientras sea así, este paso puede esperar. **Tiene que estar hecho antes de cargar datos que importen.**
 2. Con la app apagada, aplicar en la base verdadera, en orden, las diez migraciones de `supabase/migrations/` que van de `20261224180500` a `20261227050000`.
 3. Pasar la rama a `main` y prender desde ahí la API y la web nuevas. Van juntas con las migraciones: con una sola de las dos partes, no se puede subir ni borrar documentos.
-4. Desde ese momento, GitHub hace la copia de todos los días.
+4. Con las claves del paso 1 cargadas, GitHub hace la copia de todos los días. Sin ellas, ese flujo falla y avisa por correo: hasta entonces hay que dejarlo apagado.
 
 Antes de subir documentos reales: Gemini pago (D5). Antes de publicar: cuánto dura el registro de actividad (D9).
 
@@ -160,7 +160,7 @@ No estaba en el pedido, pero sin esto no se puede cumplir "nunca producción".
 - **Base:** con `supabase db dump`: estructura, datos, usuarios y permisos. Incluye las contraseñas de los usuarios (cifradas por Supabase), así que una copia es tan delicada como la base.
 - **Archivos:** con `rclone`, que cifra cada uno y copia solo los nuevos. Es necesario: el plan gratis de Supabase incluye 5 GB de descarga por mes, y bajar todo cada día lo agotaría.
 - **Orden:** archivos, base y otra vez archivos. Así, todo documento que figure en la base tiene su archivo.
-- **Contra borrados:** la tarea solo agrega. El depósito bloquea el borrado durante 30 días, así que ni un error ni alguien con esa clave puede eliminar las copias recientes.
+- **Contra borrados:** la tarea solo agrega. El depósito bloquea el borrado durante 14 días, así que ni un error ni alguien con esa clave puede eliminar las copias recientes.
 
 Tareas:
 
