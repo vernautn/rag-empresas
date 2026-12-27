@@ -225,7 +225,10 @@ class World:
 
 def answer(response: httpx.Response, identifier: object) -> tuple:
     """Lo que ve quien hizo el pedido, sin lo que cambia siempre: los identificadores."""
-    body = response.json() if response.content else None
+    # De una respuesta en vivo, el último renglón: ahí va lo que se guardó.
+    body = json.loads(response.text.splitlines()[-1]) if response.content else None
+    if isinstance(body, dict):
+        body = body.get("exchange", body)
     if isinstance(body, dict):
         body = {key: value for key, value in body.items() if key not in ("id", "conversation_id")}
     headers = {name: value for name, value in response.headers.items() if name != "content-length"}

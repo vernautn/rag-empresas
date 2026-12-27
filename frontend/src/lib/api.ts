@@ -147,6 +147,11 @@ export type SavedConversation = {
   document_ids: string[] | null;
 };
 
+export type FoundConversation = SavedConversation & {
+  /** El pedazo donde está lo que se buscó. null: está en el nombre. */
+  excerpt: string | null;
+};
+
 export type SavedExchange = Answer & { id: number; question: string };
 
 /** "pág. 3", o "diapositiva 3" en un PowerPoint. */
@@ -280,21 +285,54 @@ export function listActivity(
   );
 }
 
-/** Sin `documentIds`, responde con todos los documentos. */
-export const askQuestion = (
+type AnswerEvent =
+  | { text: string }
+  | { exchange: SavedExchange & { conversation_id: string } }
+  | { error: string };
+
+const CUT =
+  "Se cortó la conexión. Si la respuesta llegó a terminarse, la vas a ver al recargar la página.";
+
+/**
+ * `onText` recibe cada pedazo de la respuesta a medida que la IA lo escribe. Sin `documentIds`,
+ * responde con todos los documentos.
+ */
+export async function askQuestion(
   companyId: string,
   question: string,
+  onText: (text: string) => void,
   conversationId?: string,
   documentIds?: string[],
-) =>
-  request<SavedExchange & { conversation_id: string }>(
-    `/companies/${companyId}/questions`,
-    sendJson("POST", {
-      question,
-      conversation_id: conversationId,
-      document_ids: documentIds?.length ? documentIds : null,
-    }),
-  );
+) {
+  const body = {
+    question,
+    conversation_id: conversationId,
+    document_ids: documentIds?.length ? documentIds : null,
+  };
+  const response = await send(`/companies/${companyId}/questions/stream`, sendJson("POST", body));
+  for await (const line of readLines(response)) {
+    const event = JSON.parse(line) as AnswerEvent;
+    if ("exchange" in event) return event.exchange;
+    if ("error" in event) throw new ApiError(event.error);
+    onText(event.text);
+  }
+  throw new ApiError(CUT);
+}
+
+/** Solo renglones completos: uno cortado a la mitad no se puede leer. */
+async function* readLines(response: Response) {
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  while (true) {
+    const { done, value } = await reader.read().catch(() => {
+      throw new ApiError(CUT);
+    });
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop()!;
+    yield* lines;
+  }
+}
 
 const remove = (path: string) => request<null>(path, { method: "DELETE" });
 
@@ -310,6 +348,16 @@ export const deleteFolder = (companyId: string, id: string) =>
 
 export const listConversations = (companyId: string) =>
   request<SavedConversation[]>(`/companies/${companyId}/conversations`);
+
+/** En los nombres, las preguntas y las respuestas de todos los chats de esta persona. */
+export const searchConversations = (companyId: string, text: string) =>
+  request<FoundConversation[]>(
+    `/companies/${companyId}/conversations/search`,
+    sendJson("POST", { text }),
+  );
+
+export const renameConversation = (companyId: string, id: string, title: string) =>
+  request<null>(`/companies/${companyId}/conversations/${id}`, sendJson("PATCH", { title }));
 
 export const getExchanges = (companyId: string, id: string) =>
   request<SavedExchange[]>(`/companies/${companyId}/conversations/${id}`);

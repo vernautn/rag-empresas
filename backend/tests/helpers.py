@@ -1,3 +1,5 @@
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
@@ -438,6 +440,15 @@ class FakeSupabase:
                 if source["document_chunks"]["document_id"] != id
             ]
 
+    def _rpc_search_conversations(self, company_id: str, user_id: str, text: str) -> list[dict]:
+        """Solo por el nombre: lo demás se prueba con la base de verdad."""
+        return [
+            c | {"excerpt": None}
+            for c in self.tables["conversations"]
+            if (c["company_id"], c["user_id"]) == (company_id, user_id)
+            and text.lower() in c["title"].lower()
+        ]
+
     def _rpc_current_documents(self, company_id: str, document_ids: list[str]) -> list[str]:
         past = {p["id"]: p["replaced_by"] for p in self.tables["past_documents"]}
         return list(dict.fromkeys(past.get(id) or id for id in document_ids))
@@ -630,6 +641,7 @@ class FakeAI:
         self.sources = [1]
         self.file: ExcelContent | WordContent | None = None
         self.wants_pdf = False
+        self.broken: Exception | None = None  # Falla después de escribir el texto.
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
         self.history: list[dict] | None = None
@@ -652,9 +664,16 @@ class FakeAI:
         self.embedded = question
         return VECTOR
 
-    def answer(self, question: str, fragments: list[dict]) -> Answer:
+    def answer(
+        self, question: str, fragments: list[dict], on_text: Callable[[str], None] | None = None
+    ) -> Answer:
         self.answered = question
         self.seen = fragments
+        if on_text and not self.file:
+            for word in re.findall(r"\S+\s*", self.text):
+                on_text(word)
+        if self.broken:
+            raise self.broken
         file_format = "none"
         if self.file:
             file_format = "xlsx" if isinstance(self.file, ExcelContent) else "docx"

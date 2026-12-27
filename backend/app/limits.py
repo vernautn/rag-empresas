@@ -1,7 +1,8 @@
 """Frenos para que una sola persona no pueda trabar el servidor, y cabeceras de seguridad."""
 
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 
 from fastapi import Depends, HTTPException
 from starlette.datastructures import Headers, MutableHeaders
@@ -79,17 +80,26 @@ class SecurityHeaders:
 _slow_requests: Counter[str] = Counter()
 
 
-async def _take_slot(user: UserDep) -> AsyncIterator[None]:
-    """Los pedidos lentos ocupan un hilo cada uno: nadie puede acaparar todos."""
-    if _slow_requests[user.id] >= MAX_SLOW_REQUESTS:
+@contextmanager
+def slow_request(user_id: str) -> Iterator[None]:
+    """Los pedidos lentos ocupan un hilo cada uno: nadie puede acaparar todos.
+
+    Se usa siempre desde el hilo principal, así que contar y anotar no se cruza con otro pedido.
+    """
+    if _slow_requests[user_id] >= MAX_SLOW_REQUESTS:
         raise HTTPException(429, "Tenés varios pedidos en curso. Esperá a que terminen.")
-    _slow_requests[user.id] += 1
+    _slow_requests[user_id] += 1
     try:
         yield
     finally:
-        _slow_requests[user.id] -= 1
-        if not _slow_requests[user.id]:
-            del _slow_requests[user.id]
+        _slow_requests[user_id] -= 1
+        if not _slow_requests[user_id]:
+            del _slow_requests[user_id]
+
+
+async def _take_slot(user: UserDep) -> AsyncIterator[None]:
+    with slow_request(user.id):
+        yield
 
 
 # Con "function" se libera al terminar la ruta, sin esperar a que se procese el documento.

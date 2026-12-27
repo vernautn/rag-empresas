@@ -82,3 +82,23 @@ def test_failed_question_is_not_saved(client: TestClient, ai: FakeAI) -> None:
     ai.error = AIError("falló")
     assert ask(client, "hola").status_code == 502
     assert client.get(URL, headers=AUTH_A).json() == []
+
+
+def test_renames_only_its_own(client: TestClient, db: FakeSupabase) -> None:
+    upload(client)
+    chat = ask(client, "¿Cuándo abre?").json()["conversation_id"]
+    url = f"{URL}/{chat}"
+    assert client.patch(url, json={"title": "  Horarios  "}, headers=AUTH_A).status_code == 204
+    assert client.get(URL, headers=AUTH_A).json()[0]["title"] == "Horarios"
+    ask(client, "¿Y los sábados?", chat)  # Seguir preguntando no lo cambia.
+    assert client.get(URL, headers=AUTH_A).json()[0]["title"] == "Horarios"
+
+    for title in ("", "   ", "a" * 201, "a\x00b"):
+        assert client.patch(url, json={"title": title}, headers=AUTH_A).status_code == 422
+    # Ni siquiera quien administra la empresa le cambia el nombre al de otra persona.
+    db.tables["company_members"].append(make_member(COMPANY_A, USER_B, "A", "admin"))
+    assert client.patch(url, json={"title": "Mío"}, headers=AUTH_B).status_code == 404
+    search = {"text": "horarios"}
+    assert len(client.post(f"{URL}/search", json=search, headers=AUTH_A).json()) == 1
+    assert client.post(f"{URL}/search", json=search, headers=AUTH_B).json() == []
+    assert client.post(f"{URL}/search", json={"text": " "}, headers=AUTH_A).status_code == 422

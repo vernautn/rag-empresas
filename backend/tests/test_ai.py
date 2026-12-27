@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -7,7 +8,7 @@ from fastapi.testclient import TestClient
 from google.genai import errors
 from pydantic import SecretStr
 
-from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, GeminiAI, get_ai
+from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, Answer, GeminiAI, get_ai
 from app.config import NO_GEMINI_KEY
 from app.main import app
 from tests.conftest import AUTH_A, COMPANY_A
@@ -119,3 +120,53 @@ def test_transcribe_returns_text_and_rejects_truncated_output() -> None:
     cut = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Ho'))
     with pytest.raises(AIError):
         cut.transcribe(b"imagen", "image/jpeg")
+
+
+def writing(*parts: str | Exception) -> GeminiAI:
+    def generate_content_stream(**_kwargs):
+        for part in parts:
+            if isinstance(part, Exception):
+                raise part
+            yield SimpleNamespace(text=part)
+
+    return make_ai(generate_content_stream=generate_content_stream)
+
+
+def test_passes_the_text_as_the_ai_writes_it() -> None:
+    whole = Answer(answer='Sale "$100"\n¡Listo! 😀 \\', sources=[1], file_format="none")
+    # Escapado: así las tildes y los emojis también pueden llegar partidos.
+    raw = json.dumps(whole.model_dump(), ensure_ascii=True)
+    for size in (1, 2, 7, len(raw)):
+        shown = []
+        ai = writing(*(raw[i : i + size] for i in range(0, len(raw), size)))
+        assert ai.answer("¿?", [], shown.append) == whole
+        assert "".join(shown) == whole.answer
+        "".join(shown).encode()  # Ningún emoji partido.
+
+
+def test_does_not_show_what_it_says_before_a_file() -> None:
+    shown = []
+    raw = '{"file_format": "xlsx", "answer": "Ahora lo armo", "sources": []}'
+    assert writing(raw[:50], raw[50:]).answer("¿?", [], shown.append).file_format == "xlsx"
+    assert shown == []
+
+
+START = '{"file_format": "none", "answer": "Sale'
+
+
+@pytest.mark.parametrize(
+    ("parts", "counts", "expected"),
+    [
+        ([errors.ServerError(503, {})], False, []),
+        ([START, httpx2.ReadTimeout("venció")], True, ["Sale"]),
+        ([START, ' cien"'], True, ["Sale", " cien"]),  # Se cortó sin avisar.
+        ([], True, []),
+    ],
+)
+def test_an_answer_cut_halfway_is_an_error(
+    parts: list, counts: bool, expected: list[str]
+) -> None:
+    shown = []
+    with pytest.raises(AIError) as caught:
+        writing(*parts).answer("¿?", [], shown.append)
+    assert (caught.value.counts, shown) == (counts, expected)

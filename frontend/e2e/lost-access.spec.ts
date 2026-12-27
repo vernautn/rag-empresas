@@ -175,7 +175,7 @@ test("una respuesta de antes de perder el acceso, que llega tarde, también se o
   const first = await ask(page, ABOUT_PRICE);
   const question = "¿Y cuánto cuesta la tuerca?";
 
-  const late = await hold(page, /\/questions$/);
+  const late = await hold(page, /\/questions\/stream$/);
   await page.getByRole("textbox", { name: "Tu pregunta" }).fill(question);
   await page.getByRole("button", { name: "Enviar pregunta" }).click();
   await late.taken; // La contestó cuando todavía se podía ver.

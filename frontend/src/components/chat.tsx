@@ -77,6 +77,7 @@ export function Chat(props: Props) {
   return (
     <>
       <div className="[container-type:size] flex-1 overflow-y-auto px-4">
+        {/* Lo que se está escribiendo no se lee en voz alta: se lee entero al terminar. */}
         <div aria-live="polite" className="mx-auto max-w-2xl pt-4 pb-10">
           {exchanges.map((exchange, index) => {
             const isLatest = index === exchanges.length - 1;

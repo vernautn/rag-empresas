@@ -6,6 +6,8 @@ import {
   errorMessage,
   getExchanges,
   listConversations,
+  renameConversation,
+  type SavedConversation,
   type SavedExchange,
 } from "./api";
 
@@ -14,6 +16,8 @@ export type Exchange = {
   /** Llega recién al guardarse. */
   id?: number;
   question: string;
+  /** Lo que se escribió hasta ahora. Queda si se corta a la mitad. */
+  partial?: string;
   answer?: Answer;
   error?: string;
 };
@@ -40,26 +44,33 @@ export function useConversations(companyId: string) {
   const change = (key: string, update: (conversation: Conversation) => Conversation) =>
     setConversations((all) => all.map((item) => (item.key === key ? update(item) : item)));
 
+  /** Suma los que no estaban. Van al final: son más viejos que los que ya se muestran. */
+  const add = useCallback(
+    (saved: SavedConversation[]) =>
+      setConversations((all) => [
+        ...all,
+        ...saved
+          .filter(({ id }) => !all.some((item) => item.id === id))
+          .map(({ id, title, document_ids }) => ({
+            key: id,
+            id,
+            title,
+            documentIds: document_ids ?? [],
+          })),
+      ]),
+    [],
+  );
+
   const refresh = useCallback(
     () =>
       listConversations(companyId).then(
         (saved) => {
           setListError(undefined);
-          setConversations((all) => [
-            ...all,
-            ...saved
-              .filter(({ id }) => !all.some((item) => item.id === id))
-              .map(({ id, title, document_ids }) => ({
-                key: id,
-                id,
-                title,
-                documentIds: document_ids ?? [],
-              })),
-          ]);
+          add(saved);
         },
         (cause) => setListError(errorMessage(cause)),
       ),
-    [companyId],
+    [companyId, add],
   );
   useEffect(() => {
     void refresh();
@@ -109,30 +120,38 @@ export function useConversations(companyId: string) {
       ...all.filter((item) => item.key !== conversationKey),
     ]);
 
-    const finish = (result: Partial<Exchange>, id?: string) =>
+    const update = (result: (exchange: Exchange) => Partial<Exchange>, id?: string) =>
       change(conversationKey, (item) => ({
         ...item,
         id: item.id ?? id,
         exchanges: item.exchanges?.map((other) =>
-          other.key === exchange.key ? { ...other, ...result } : other,
+          other.key === exchange.key ? { ...other, ...result(other) } : other,
         ),
       }));
+    const write = (text: string) =>
+      update(({ partial = "" }) => ({ partial: partial + text }));
     // La IA ya no tiene en cuenta lo que se ocultó: que en pantalla tampoco siga.
     if (current) void load(current.key);
     const asked = nextKey.current++;
-    askQuestion(companyId, question, current?.id, documentIds).then(
+    askQuestion(companyId, question, write, current?.id, documentIds).then(
       (saved) => {
-        finish({ id: saved.id, answer: toAnswer(saved) }, saved.conversation_id);
+        update(() => ({ id: saved.id, answer: toAnswer(saved) }), saved.conversation_id);
         // El chat se volvió a leer mientras tanto: esta puede ser de antes de perder el acceso.
         if (lastApplied.current[conversationKey] > asked) void load(conversationKey);
       },
-      (cause) => finish({ error: errorMessage(cause) }),
+      (cause) => update(() => ({ error: errorMessage(cause) })),
     );
     return conversationKey;
   }
 
   const setDocumentIds = (key: string, documentIds: string[]) =>
     change(key, (item) => ({ ...item, documentIds }));
+
+  async function rename(key: string, title: string) {
+    const id = conversations.find((item) => item.key === key)?.id;
+    if (id) await renameConversation(companyId, id, title);
+    change(key, (item) => ({ ...item, title }));
+  }
 
   async function remove(key: string) {
     const id = conversations.find((item) => item.key === key)?.id;
@@ -166,9 +185,11 @@ export function useConversations(companyId: string) {
     conversations,
     listError,
     refresh,
+    add,
     load,
     ask,
     setDocumentIds,
+    rename,
     remove,
     forgetDocument,
   };

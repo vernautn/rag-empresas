@@ -83,10 +83,13 @@ API en http://localhost:8000.
 | `PUT /companies/{company_id}/folders/{folder_id}` | Cambia el nombre de una carpeta y quiénes la ven (administradores) |
 | `DELETE /companies/{company_id}/folders/{folder_id}` | Borra una carpeta vacía (administradores) |
 | `POST /companies/{company_id}/questions` | Responde con los documentos que el usuario puede ver y guarda el intercambio; con `conversation_id`, sigue ese chat, y con `document_ids`, usa solo esos documentos |
-| `GET /companies/{company_id}/conversations` | Lista los chats del usuario; nadie más los ve en la app |
+| `POST /companies/{company_id}/questions/stream` | Lo mismo, con el texto a medida que la IA lo escribe: un JSON por renglón, y en el último lo que se guardó o el error. Si se corta la conexión, igual se termina, se guarda y cuenta |
+| `GET /companies/{company_id}/conversations` | Lista los últimos 100 chats del usuario; nadie más los ve en la app |
+| `POST /companies/{company_id}/conversations/search` | Busca un texto en los nombres, preguntas y respuestas de todos los chats del usuario, sin distinguir mayúsculas ni tildes |
 | `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat; si usó algo de una carpeta que ya no puede ver, de esa respuesta va solo la pregunta; `outdated` nombra los documentos que después se reemplazaron |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}` | Descarga el archivo que se armó en esa respuesta; `format` elige entre el pedido y PDF |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}/preview` | Devuelve el contenido de ese archivo, para verlo sin descargarlo |
+| `PATCH /companies/{company_id}/conversations/{conversation_id}` | Le cambia el nombre a un chat |
 | `DELETE /companies/{company_id}/conversations/{conversation_id}` | Borra un chat |
 | `GET /companies/{company_id}/people` | Lista los miembros y, a los administradores, las invitaciones pendientes |
 | `POST /companies/{company_id}/invitations` | Invita a un correo (administradores) |

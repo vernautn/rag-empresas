@@ -99,6 +99,16 @@ export class World {
       where company_id = '${company}'`);
   }
 
+  /** Chats viejos de esa persona: primero este, y después otros llamados "Chat 1", "Chat 2"… */
+  async chats(name: string, others: number, { question, answer }: Record<"question" | "answer", string>) {
+    const company = await this.companyId();
+    const user = `(select id from auth.users where email = '${this.email(name)}')`;
+    const save = (asked: string, answered: string) =>
+      `select public.save_exchange('${company}', ${user}, null, '${asked}', '${answered}', '{}', '{}');`;
+    const rest = Array.from({ length: others }, (_, index) => save(`Chat ${index + 1}`, "Sí"));
+    sql([save(question, answer), ...rest].join("\n"));
+  }
+
   private async companyId(): Promise<string> {
     const companies = this.admin.from("companies").select("id").eq("name", this.company);
     return (await companies.single().throwOnError()).data.id;

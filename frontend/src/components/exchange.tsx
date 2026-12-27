@@ -9,9 +9,6 @@ import { Icon } from "./icons";
 import { OutdatedNotice } from "./outdated-notice";
 import type { Shown } from "./workspace";
 
-/** Las palabras aparecen de a una, pero una respuesta larga no tarda más que esto. */
-const WORD_MS = 35;
-const MAX_REVEAL_MS = 1800;
 /** Después de esto, avisa que armar un archivo lleva más tiempo. */
 const LONG_WAIT_MS = 9000;
 
@@ -27,17 +24,12 @@ type Props = {
 
 export function Exchange(props: Props) {
   const { exchange, ref, isLatest, busy, shown, onAsk, onShow } = props;
-  const { question, answer, error } = exchange;
+  const { question, partial, answer, error } = exchange;
   // Solo se anima lo que pasa a la vista, no un chat guardado que se vuelve a abrir.
   const [live] = useState(!answer && !error);
-
-  const words = answer?.answer.split(/(\s+)/) ?? [];
-  const step = Math.min(WORD_MS, MAX_REVEAL_MS / Math.max(words.length / 2, 1));
-  // Lo que va debajo del texto entra cuando termina de aparecer.
-  const afterText = {
-    className: live ? "mt-4 animate-rise" : "mt-4",
-    style: live ? { animationDelay: `${(words.length / 2) * step}ms` } : undefined,
-  };
+  const text = answer ? answer.answer : partial;
+  const writing = !answer && !error;
+  const afterText = live ? "mt-4 animate-rise" : "mt-4";
 
   return (
     <article
@@ -57,29 +49,28 @@ export function Exchange(props: Props) {
             {HIDDEN_NOTICE}
           </p>
         )}
+        {answer && !answer.hidden && answer.outdated.length > 0 && (
+          <div className="mb-3">
+            <OutdatedNotice names={answer.outdated} />
+          </div>
+        )}
+        {text && (
+          // Mientras se escribe, un lector de pantalla leería cada palabra suelta.
+          <p aria-hidden={writing} className="leading-7 break-words whitespace-pre-line">
+            {live
+              ? text.split(/(\s+)/).map((word, index) => (
+                  <span key={index} className="animate-appear">
+                    {word}
+                  </span>
+                ))
+              : text}
+          </p>
+        )}
+        {writing && (text ? <p className="sr-only">Escribiendo la respuesta…</p> : <Waiting />)}
         {answer && !answer.hidden && (
           <>
-            {answer.outdated.length > 0 && (
-              <div className="mb-3">
-                <OutdatedNotice names={answer.outdated} />
-              </div>
-            )}
-            <p className="leading-7 break-words whitespace-pre-line">
-              {live
-                ? words.map((word, index) => (
-                    // Los índices impares son los espacios.
-                    <span
-                      key={index}
-                      className={index % 2 ? undefined : "animate-appear"}
-                      style={{ animationDelay: `${(index / 2) * step}ms` }}
-                    >
-                      {word}
-                    </span>
-                  ))
-                : answer.answer}
-            </p>
             {answer.file && (
-              <div {...afterText}>
+              <div className={afterText}>
                 <FileCard
                   file={answer.file}
                   open={answer.file === shown}
@@ -90,8 +81,7 @@ export function Exchange(props: Props) {
             {answer.sources.length > 0 && (
               <ul
                 aria-label="Fuentes"
-                className={`${afterText.className} flex flex-wrap gap-2 text-sm`}
-                style={afterText.style}
+                className={`${afterText} flex flex-wrap gap-2 text-sm`}
               >
                 {answer.sources.map((source, position) => (
                   <li key={position} className="max-w-full">
@@ -113,7 +103,7 @@ export function Exchange(props: Props) {
           </>
         )}
         {error && (
-          <div role="alert" className={live ? "animate-rise" : ""}>
+          <div role="alert" className={`${text ? "mt-3" : ""} ${live ? "animate-rise" : ""}`}>
             <p className="text-fault">{error}</p>
             <button
               type="button"
@@ -125,7 +115,6 @@ export function Exchange(props: Props) {
             </button>
           </div>
         )}
-        {!answer && !error && <Waiting />}
       </div>
     </article>
   );

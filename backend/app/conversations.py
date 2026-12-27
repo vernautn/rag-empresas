@@ -4,7 +4,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from supabase import Client
 
 from app.auth import Membership, MembershipDep, SupabaseDep
@@ -24,6 +24,12 @@ router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"
 MAX_LISTED = 100
 
 ExchangeId = Annotated[int, Path(ge=1, lt=2**63)]
+ShortText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$"
+    ),
+]
 
 
 class Source(BaseModel):
@@ -37,6 +43,18 @@ class Conversation(BaseModel):
     id: UUID
     title: str
     document_ids: list[UUID] | None  # Los elegidos para este chat. Null: todos.
+
+
+class FoundConversation(Conversation):
+    excerpt: str | None  # El pedazo donde está lo que se buscó. Nulo si está en el nombre.
+
+
+class Search(BaseModel):
+    text: ShortText
+
+
+class Rename(BaseModel):
+    title: ShortText
 
 
 class FileLink(BaseModel):
@@ -70,6 +88,29 @@ def list_conversations(membership: MembershipDep, supabase: SupabaseDep) -> list
         .execute()
         .data
     )
+
+
+@router.post("/search", response_model=list[FoundConversation])
+def search_conversations(
+    body: Search, membership: MembershipDep, supabase: SupabaseDep
+) -> list[dict]:
+    """En todos los chats propios, no solo en los que se listan.
+
+    Es un POST para que lo que se busca no quede en la dirección, que se anota en el registro.
+    """
+    owner = {"p_company_id": membership.company_id, "p_user_id": membership.user_id}
+    return supabase.rpc("search_conversations", owner | {"p_text": body.text}).execute().data
+
+
+@router.patch("/{conversation_id}", status_code=204)
+def rename_conversation(
+    conversation_id: UUID, body: Rename, membership: MembershipDep, supabase: SupabaseDep
+) -> None:
+    require_conversation(supabase, membership, conversation_id)
+    # Sin tocar `updated_at`: la lista no cambia de orden.
+    supabase.table("conversations").update({"title": body.title}).eq(
+        "id", str(conversation_id)
+    ).execute()
 
 
 @router.get("/{conversation_id}", response_model=list[Exchange])

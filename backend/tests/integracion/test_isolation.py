@@ -22,6 +22,8 @@ ROUTES = {
     ("GET", COMPANY + "/conversations"): {"company_id": 404},
     ("GET", CHAT): {"company_id": 404, "conversation_id": 404},
     ("DELETE", CHAT): {"company_id": 404, "conversation_id": 404},
+    ("PATCH", CHAT): {"company_id": 404, "conversation_id": 404},
+    ("POST", COMPANY + "/conversations/search"): {"company_id": 404},
     ("GET", CHAT + "/files/{exchange_id}"): {
         "company_id": 404,
         "conversation_id": 404,
@@ -64,6 +66,11 @@ ROUTES = {
         "conversation_id": 404,
         "document_ids": 200,
     },
+    ("POST", COMPANY + "/questions/stream"): {
+        "company_id": 404,
+        "conversation_id": 404,
+        "document_ids": 200,
+    },
     ("GET", COMPANY + "/usage"): {"company_id": 404},
     ("POST", "/invitations/{invitation_id}/accept"): {"invitation_id": 404},
     ("DELETE", "/invitations/{invitation_id}"): {"invitation_id": 204},
@@ -76,6 +83,9 @@ BODIES = {
     ("POST", COMPANY + "/invitations"): {"json": {"email": "nadie@example.com"}},
     ("PATCH", COMPANY + "/members/{user_id}"): {"json": {"role": "admin"}},
     ("POST", COMPANY + "/questions"): {"json": {"question": "¿?"}},
+    ("POST", COMPANY + "/questions/stream"): {"json": {"question": "¿?"}},
+    ("PATCH", CHAT): {"json": {"title": "Otro nombre"}},
+    ("POST", COMPANY + "/conversations/search"): {"json": {"text": "precios"}},
 }
 
 

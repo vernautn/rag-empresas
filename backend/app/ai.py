@@ -2,7 +2,8 @@
 
 import json
 import logging
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Sequence
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -124,9 +125,10 @@ class AIError(Exception):
 
 
 class Answer(BaseModel):
+    # La IA los escribe en este orden: así, antes del texto ya se sabe si va a armar un archivo.
+    file_format: Literal["none", "docx", "xlsx", "pdf"]
     answer: str
     sources: list[int]
-    file_format: Literal["none", "docx", "xlsx", "pdf"]
 
 
 class CompleteQuestion(BaseModel):
@@ -135,6 +137,22 @@ class CompleteQuestion(BaseModel):
 
 class Transcript(BaseModel):
     text: str
+
+
+# El comienzo de un `Answer` a medio llegar, hasta la última letra completa del texto. Si va a armar
+# un archivo no muestra nada: lo que se responde sale después, con el archivo.
+_PARTIAL_ANSWER = re.compile(
+    r'\s*\{\s*"file_format"\s*:\s*"none"\s*,\s*"answer"\s*:\s*"((?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)'
+)
+
+
+def _text_so_far(received: str) -> str:
+    found = _PARTIAL_ANSWER.match(received)
+    if not found:
+        return ""
+    text = json.loads(f'"{found[1]}"', strict=False)
+    # Un emoji puede llegar en dos mitades: la primera sola no se puede mostrar.
+    return text[:-1] if text and "\ud800" <= text[-1] <= "\udbff" else text
 
 
 class GeminiAI:
@@ -158,17 +176,45 @@ class GeminiAI:
     def embed_query(self, question: str) -> list[float]:
         return self._embed([f"task: question answering | query: {question}"])[0]
 
-    def answer(self, question: str, fragments: Sequence[dict]) -> Answer:
-        response = self._call(
-            self._client.models.generate_content,
-            model=self._model,
-            contents=_request_json("question", question, fragments),
-            config=self._chat_config(SYSTEM_INSTRUCTION, Answer),
-        )
+    def answer(
+        self,
+        question: str,
+        fragments: Sequence[dict],
+        on_text: Callable[[str], None] | None = None,
+    ) -> Answer:
+        """Con `on_text`, además va pasando el texto a medida que la IA lo escribe."""
+        request = {
+            "model": self._model,
+            "contents": _request_json("question", question, fragments),
+            "config": self._chat_config(SYSTEM_INSTRUCTION, Answer),
+        }
+        if on_text:
+            text = self._read_answer(on_text, request)
+        else:
+            text = self._call(self._client.models.generate_content, **request).text
         try:
-            return Answer.model_validate_json(response.text or "")
+            return Answer.model_validate_json(text or "")
         except ValidationError as error:
             raise AIError("La IA no devolvió una respuesta válida.", counts=True) from error
+
+    def _read_answer(self, on_text: Callable[[str], None], request: dict) -> str:
+        received, shown = "", ""
+
+        def read() -> None:
+            nonlocal received, shown
+            for part in self._client.models.generate_content_stream(**request):
+                received += part.text or ""
+                text = _text_so_far(received)
+                if len(text) > len(shown):
+                    on_text(text[len(shown) :])
+                    shown = text
+
+        try:
+            self._call(read)
+        except AIError as error:
+            error.counts |= bool(received)  # Ya había empezado a contestar.
+            raise
+        return received
 
     def build_file(
         self, request: str, fragments: Sequence[dict], file_format: FileFormat

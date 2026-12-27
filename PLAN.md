@@ -382,22 +382,24 @@ Punta a punta:
 
 ## 8. Chat
 
-- [ ] **T8.1 Respuesta en vivo, servidor**
+- [x] **T8.1 Respuesta en vivo, servidor**
   1. Ruta nueva `POST /questions/stream`. La actual sigue igual, y las dos usan la misma lógica.
   2. El texto llega a medida que la IA lo escribe; fuentes y archivo, al final.
   3. **Cortar no es gratis:** si se cierra la pestaña a mitad, el servidor termina, guarda la respuesta y cuenta **una** pregunta.
   4. El freno de 4 pedidos por persona dura hasta que el trabajo termina de verdad, no hasta que se corta la conexión.
   5. Si la IA falla a mitad, se ve lo que llegó junto al error y no se guarda una respuesta incompleta como buena.
-- [ ] **T8.2 Respuesta en vivo, pantalla**
+  - Probado también con la IA real (26/12/2026): el texto llega de a tramos y es idéntico al que se guarda. Si se pide un archivo, no aparece texto suelto antes.
+- [x] **T8.2 Respuesta en vivo, pantalla**
   1. Reemplaza la animación actual. Si el usuario subió para leer, la pantalla no lo arrastra hacia abajo.
   2. Al volver a abrir el chat, el texto es idéntico al que se vio.
   3. Funciona con lector de pantalla y respeta "reducir animaciones".
-- [ ] **T8.3 Buscar chats**
+- [x] **T8.3 Buscar chats**
   1. Busca en títulos, preguntas y respuestas, sin distinguir tildes ni mayúsculas, en **todos** los chats y no solo en los últimos 100.
   2. Solo en los propios. Ni un administrador ve los ajenos.
   3. `%`, `_`, comillas y paréntesis se buscan como texto común.
   4. Muestra el pedazo donde aparece y, si no hay nada, lo dice.
-- [ ] **T8.4 Renombrar**
+  - Lo que alguien ya no puede ver (T0.6) tampoco se encuentra: que el chat apareciera ya diría qué decía la respuesta.
+- [x] **T8.4 Renombrar**
   1. Entre 1 y 200 caracteres. Se guarda con Enter y se cancela con Escape. No cambia el orden de la lista.
   2. Seguir preguntando no pisa el nombre elegido.
   3. Un chat ajeno responde 404.

@@ -7,11 +7,13 @@ SIMULATED_AI=true, y solo en el entorno de pruebas: ver `get_settings`.
 import re
 import unicodedata
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from time import sleep
 
 from app.ai import EMBEDDING_DIMENSIONS, Answer
 from app.files import Block, Column, ExcelContent, FileFormat, Row, Sheet, WordContent
 
+WORD_SECONDS = 0.05  # Lo que tarda en escribir cada palabra, para que se vea crecer.
 MARK = "[IA simulada]"  # Va en cada respuesta, para que nadie la confunda con la verdadera.
 FORMATS: dict[str, FileFormat] = {
     "excel": "xlsx",
@@ -36,7 +38,12 @@ class SimulatedAI:
     def transcribe(self, content: bytes, mime_type: str) -> str:
         return f"{MARK} Acá iría el texto de la imagen."
 
-    def answer(self, question: str, fragments: Sequence[dict]) -> Answer:
+    def answer(
+        self,
+        question: str,
+        fragments: Sequence[dict],
+        on_text: Callable[[str], None] | None = None,
+    ) -> Answer:
         if asked := re.search(rf"\b({'|'.join(FORMATS)})\b", question.lower()):
             return Answer(answer="", sources=[], file_format=FORMATS[asked.group()])
         words = _words(question)
@@ -44,11 +51,12 @@ class SimulatedAI:
             _lines(fragments), key=lambda found: len(words & _words(found[0])), default=("", 0)
         )
         found = bool(words & _words(line))
-        return Answer(
-            answer=f"{MARK} {line if found else 'No encontré eso en los documentos.'}",
-            sources=[number] if found else [],
-            file_format="none",
-        )
+        text = f"{MARK} {line if found else 'No encontré eso en los documentos.'}"
+        if on_text:
+            for word in re.findall(r"\S+\s*", text):
+                on_text(word)
+                sleep(WORD_SECONDS)
+        return Answer(answer=text, sources=[number] if found else [], file_format="none")
 
     def build_file(
         self, request: str, fragments: Sequence[dict], file_format: FileFormat

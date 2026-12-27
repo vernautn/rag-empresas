@@ -1,9 +1,9 @@
 "use client";
 
 import type { Company } from "@/lib/api";
-import { isAnswering, type useConversations } from "@/lib/use-conversations";
+import type { useConversations } from "@/lib/use-conversations";
 import { SignOutButton } from "./app";
-import { ConfirmButton } from "./confirm-button";
+import { ChatList } from "./chat-list";
 import { Icon } from "./icons";
 import { Logo } from "./logo";
 import type { View } from "./workspace";
@@ -94,55 +94,13 @@ export function Sidebar(props: Props) {
         )}
       </nav>
 
-      <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {chats.listError && (
-          <p role="alert" className="px-3 text-sm text-fault">
-            {chats.listError}{" "}
-            <button type="button" onClick={chats.refresh} className="link">
-              Reintentar
-            </button>
-          </p>
-        )}
-        {chats.conversations.length > 0 && (
-          <>
-            <h2 className="px-3 pb-1.5 text-sm font-semibold tracking-normal">Chats</h2>
-            <ul>
-              {chats.conversations.map((chat) => {
-                const current = view === "chat" && chat.key === activeKey;
-                return (
-                  <li
-                    key={chat.key}
-                    className={`group flex animate-appear items-center rounded-control pr-1 transition-colors ${current ? "bg-soft" : "text-faded hover:bg-page hover:text-ink"}`}
-                  >
-                    <button
-                      type="button"
-                      aria-current={current ? "page" : undefined}
-                      title={chat.title}
-                      onClick={() => props.onOpenChat(chat.key)}
-                      className="min-w-0 flex-1 truncate rounded-control px-3 py-2 text-left"
-                    >
-                      {chat.title}
-                    </button>
-                    {!isAnswering(chat) && (
-                      <div
-                        className={
-                          current ? "" : "sr-only group-hover:not-sr-only focus-within:not-sr-only"
-                        }
-                      >
-                        <ConfirmButton
-                          action="Borrar"
-                          subject={`el chat ${chat.title}`}
-                          onConfirm={() => props.onRemoveChat(chat.key)}
-                        />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </div>
+      <ChatList
+        companyId={company.id}
+        chats={chats}
+        currentKey={view === "chat" ? activeKey : undefined}
+        onOpen={props.onOpenChat}
+        onRemove={props.onRemoveChat}
+      />
 
       <div className="border-t border-edge px-5 py-4">
         {companies.length > 1 ? (
