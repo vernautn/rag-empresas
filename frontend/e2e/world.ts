@@ -99,6 +99,14 @@ export class World {
       where company_id = '${company}'`);
   }
 
+  /** Como si hubieran pasado esos días: todo lo que tiene fecha queda más cerca. */
+  async letDaysPass(days: number) {
+    const mine = `where company_id = '${await this.companyId()}'`;
+    sql(`update public.document_dates set due_on = due_on - ${days} ${mine};
+      update public.company_members
+        set created_at = created_at - interval '${days} days' ${mine}`);
+  }
+
   /** Chats viejos de esa persona: primero este, y después otros llamados "Chat 1", "Chat 2"… */
   async chats(name: string, others: number, { question, answer }: Record<"question" | "answer", string>) {
     const company = await this.companyId();

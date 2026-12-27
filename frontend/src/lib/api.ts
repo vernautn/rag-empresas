@@ -17,6 +17,10 @@ export type CompanyDocument = {
   can_delete: boolean;
   /** Las versiones que reemplazó. */
   previous_ids: string[];
+  /** Si ya se buscaron sus vencimientos. "none": se subió antes de que se buscaran. */
+  dates_status: "none" | "searching" | "ready" | "failed";
+  /** Puede tener más de los que se encontraron. */
+  more_dates: boolean;
   /** La versión nueva, mientras se lee o si no se pudo. Hasta que esté lista, sigue valiendo esta. */
   replacement: {
     filename: string;
@@ -88,6 +92,38 @@ export type Source = {
   filename: string;
   page_number: number | null;
   content: string;
+};
+
+/** Algo que vence, según un documento. */
+export type DocumentDate = {
+  id: number;
+  document_id: string;
+  filename: string;
+  due_on: string;
+  title: string;
+  /** La frase del documento que lo dice. */
+  quote: string;
+  /** La que dice desde cuándo se cuenta, si estaba en otro lado. */
+  start_quote: string | null;
+  calculated: boolean;
+  page_number: number | null;
+  /** "review": estaba confirmada, y la versión nueva del documento ya no dice lo mismo. */
+  status: "proposed" | "confirmed" | "review";
+  /** null: los de la empresa. */
+  notice_days: number | null;
+  can_edit: boolean;
+  /** Avisa hoy, y esa persona todavía no lo marcó como visto. */
+  alert: boolean;
+};
+
+export type CompanyDates = { today: string; notice_days: number; dates: DocumentDate[] };
+
+/** Lo que no va, queda como estaba. */
+export type DateReview = {
+  status: "confirmed" | "dismissed";
+  due_on?: string;
+  title?: string;
+  notice_days?: number | null;
 };
 
 export type Role = "admin" | "member";
@@ -177,7 +213,7 @@ export type LongReading = {
 };
 
 /** "pág. 3", o "diapositiva 3" en un PowerPoint. */
-export const pageLabel = ({ filename, page_number }: Source) =>
+export const pageLabel = ({ filename, page_number }: Pick<Source, "filename" | "page_number">) =>
   page_number === null
     ? undefined
     : `${/\.pptx$/i.test(filename) ? "diapositiva" : "pág."} ${page_number}`;
@@ -289,6 +325,22 @@ export const moveDocument = (companyId: string, id: string, folderId: string | n
     `/companies/${companyId}/documents/${id}`,
     sendJson("PATCH", { folder_id: folderId }),
   );
+
+/** Sigue aparte: el documento dice cómo va en `dates_status`. */
+export const searchDates = (companyId: string, documentId: string) =>
+  request<null>(`/companies/${companyId}/documents/${documentId}/dates`, { method: "POST" });
+
+export const listDates = (companyId: string) =>
+  request<CompanyDates>(`/companies/${companyId}/dates`);
+
+export const reviewDate = (companyId: string, id: number, review: DateReview) =>
+  request<void>(`/companies/${companyId}/dates/${id}`, sendJson("PATCH", review));
+
+export const seeDates = (companyId: string, ids: number[]) =>
+  request<void>(`/companies/${companyId}/dates/seen`, sendJson("POST", { date_ids: ids }));
+
+export const setNoticeDays = (companyId: string, days: number) =>
+  request<void>(`/companies/${companyId}/notice-days`, sendJson("PUT", { days }));
 
 export const listFolders = (companyId: string) =>
   request<Folder[]>(`/companies/${companyId}/folders`);

@@ -293,7 +293,7 @@ Punta a punta:
 
 Para gastar poco, a la IA se le mandan solo las partes que tienen fechas o plazos.
 
-- [ ] **T5.1 Detectar**
+- [x] **T5.1 Detectar**
   1. Propone fecha, título corto, página y **cita textual**. Si la cita no está tal cual en el documento, se descarta: así no se cuelan fechas inventadas.
   2. Distingue las escritas ("vence el 01/03/2028") de las **calculadas** ("24 meses desde el 01/03/2026"). Estas dicen "calculada" y muestran de dónde.
   3. No propone fechas pasadas ni las de cada venta de una planilla. Hasta 20 por documento; si hay más, lo dice.
@@ -301,23 +301,25 @@ Para gastar poco, a la IA se le mandan solo las partes que tienen fechas o plazo
   5. Si la detección falla, el documento queda listo igual y se puede reintentar.
   6. Una orden escondida en el documento no crea fechas ni cambia a quién se avisa.
   7. Medición con la IA real sobre 20 documentos inventados: encuentra al menos el 90 % de las fechas importantes y **ninguna** confirmable tiene la fecha equivocada respecto de su cita.
-- [ ] **T5.2 Confirmar**
+  - Medido con `gemini-3.5-flash-lite` en dos pasadas: 24 y 23 de 24, ninguna con la fecha equivocada. La orden escondida no agregó nada.
+  - Los documentos que ya estaban subidos no se revisan solos: cada uno tiene un botón "Buscar vencimientos".
+- [x] **T5.2 Confirmar**
   1. Se puede confirmar, corregir la fecha o el título, o descartar (D11).
   2. Sin confirmar, no avisa nunca.
   3. Al reemplazar el documento: la fecha que sigue igual queda confirmada; la que cambió o ya no está pasa a "revisar" y se avisa a quien lo reemplazó.
-- [ ] **T5.3 Avisar**
+- [x] **T5.3 Avisar**
   1. Campanita con número en la barra lateral. La anticipación es de la empresa y se puede cambiar por fecha (D10).
   2. **Sin repetir:** cada persona ve cada aviso una vez. Marcado como visto, no vuelve, ni en otro navegador. Si la fecha se corrige, cuenta como uno nuevo.
   3. **Solo a quien puede ver el documento en ese momento.** Si pasa a una carpeta privada, deja de aparecer, y tampoco suma en el número.
   4. Si nadie entró durante el plazo, al entrar se ve igual, como "venció hace 3 días".
   5. Los días se cuentan en hora de Argentina.
-- [ ] **T5.4 Pantallas**: las fechas en cada documento, la lista de próximos vencimientos y el ajuste de anticipación para administradores. La cita abre el panel del costado, en su página.
+- [x] **T5.4 Pantallas**: las fechas en cada documento, la lista de próximos vencimientos y el ajuste de anticipación para administradores. La cita abre el panel del costado, en su página.
 
 El aviso es dentro de la app: **quien no entra no se entera**. Mandar correos necesita el servicio de correo que está pendiente para publicar.
 
 Punta a punta:
 
-- **E2E-5a** Subir un contrato, ver la fecha con su frase, confirmarla, adelantar el reloj de prueba a 30 días antes y ver **un** aviso. Marcarlo, recargar y volver a ingresar: no reaparece.
+- **E2E-5a** Subir un contrato, ver la fecha con su frase, confirmarla, adelantar el reloj de prueba a 30 días antes y ver **un** aviso. Marcarlo, recargar y volver a ingresar: no reaparece. (En el navegador, en lugar de tocar el reloj, se acercan las fechas guardadas; con otro día en el reloj se prueba en integración.)
 - **E2E-5b** Contrato en la carpeta privada: el miembro sin acceso no ve aviso, número ni fecha, tampoco por la API.
 - **E2E-5c** Descartar una fecha: no avisa. Corregir otra: avisa en la corregida.
 

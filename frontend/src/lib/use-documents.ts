@@ -9,6 +9,7 @@ import {
   errorMessage,
   listDocuments,
   moveDocument,
+  searchDates,
   uploadDocument,
 } from "./api";
 
@@ -62,9 +63,10 @@ export function useDocuments(companyId: string) {
 
   // Mientras haya algo sin terminar, consulta el estado cada pocos segundos.
   const waiting = documents?.some(
-    ({ status, replacement }) =>
+    ({ status, dates_status, replacement }) =>
       status === "pending" ||
       status === "processing" ||
+      (status === "ready" && dates_status === "searching") ||
       (replacement && replacement.status !== "failed"),
   );
   useEffect(() => {
@@ -170,6 +172,11 @@ export function useDocuments(companyId: string) {
     );
   }
 
+  async function findDates(id: string) {
+    await searchDates(companyId, id);
+    await refresh();
+  }
+
   /** El de hoy, aunque el identificador sea de una versión que se reemplazó. */
   const find = (wanted: string) =>
     documents?.find(({ id, previous_ids }) => id === wanted || previous_ids.includes(wanted));
@@ -180,6 +187,7 @@ export function useDocuments(companyId: string) {
     find,
     replace,
     dismissReplacement,
+    findDates,
     loadError,
     uploading,
     rejected,

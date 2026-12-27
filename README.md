@@ -78,6 +78,11 @@ API en http://localhost:8000.
 | `PATCH /companies/{company_id}/documents/{document_id}` | Mueve un documento a otra carpeta; solo quien lo subió o un administrador |
 | `DELETE /companies/{company_id}/documents/{document_id}` | Borra un documento; solo quien lo subió o un administrador |
 | `DELETE /companies/{company_id}/documents/{document_id}/replacement` | Descarta la versión nueva de un documento, si no se pudo leer |
+| `POST /companies/{company_id}/documents/{document_id}/dates` | Vuelve a buscar sus vencimientos, si falló o si se subió antes de que se buscaran; solo quien lo subió o un administrador |
+| `GET /companies/{company_id}/dates` | Lista los vencimientos de los documentos que el usuario puede ver, y cuáles le avisan hoy. Los que falta confirmar los ve solo quien puede confirmarlos |
+| `PATCH /companies/{company_id}/dates/{date_id}` | Confirma, corrige o descarta un vencimiento; solo quien subió el documento o un administrador |
+| `POST /companies/{company_id}/dates/seen` | Marca como vistos los avisos indicados, solo para ese usuario |
+| `PUT /companies/{company_id}/notice-days` | Cambia con cuántos días de anticipación se avisa (administradores) |
 | `GET /companies/{company_id}/folders` | Lista las carpetas que el usuario puede ver |
 | `POST /companies/{company_id}/folders` | Crea una carpeta y define quiénes la ven (administradores) |
 | `PUT /companies/{company_id}/folders/{folder_id}` | Cambia el nombre de una carpeta y quiénes la ven (administradores) |
@@ -114,6 +119,8 @@ Salvo las dos primeras, todas requieren `Authorization: Bearer <token de Supabas
 Cada empresa tiene un plan con límites por mes de preguntas, archivos armados, documentos subidos y documentos leídos enteros. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429. Para ajustarlos con números reales, `ai_usage` anota cuántos tokens usó la IA en cada cosa, sin quién fue ni qué preguntó.
 
 Al comparar, el programa busca primero las frases que están en un solo documento y se las pasa a la IA para que las explique. Lo que ella no explica se muestra igual, y una cita que no está en el documento no se muestra. Para medir cuánto encuentra con la IA de verdad, desde `backend/`: `python -m scripts.measure_readings`. Usa documentos inventados y la clave de prueba.
+
+Al terminar de leer un documento, la IA propone los vencimientos que encuentra. Se guardan solo los que tienen una frase que está tal cual en el documento y de la que sale esa fecha: si hay que calcularla, la cuenta la hace el programa. Avisan recién cuando una persona los confirma, y dentro de la app: no se mandan correos. Los días se cuentan en hora de Argentina. `python -m scripts.measure_dates` mide con la IA verdadera cuántos encuentra.
 
 El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al volver a prender los documentos sin terminar quedan como "No se pudo leer", se devuelve su cupo y hay que volver a subirlos. Si en ese momento la base no responde, la API prende igual, lo anota en el registro y lo resuelve en el próximo arranque.
 

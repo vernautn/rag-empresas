@@ -16,6 +16,7 @@ from supabase import Client, PostgrestAPIError
 from app.ai import AIDep, AIError, GeminiAI, Tokens, counting_tokens
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
+from app.date_finder import find_dates, kept_dates
 from app.db import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION, connect
 from app.extraction import EXTENSIONS, Reading, detect_type, extract_pages, rejection_reason
 from app.folders import visible_folders
@@ -33,7 +34,7 @@ INTERRUPTED = "Se cortó la lectura porque se reinició el servidor. Volvé a su
 STARTUP_SECONDS = 10  # La base corta a los 8: al dejar de esperar, ya no está cambiando nada.
 COLUMNS = (
     "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, "
-    "folder_id, previous_ids"
+    "folder_id, previous_ids, dates_status, more_dates"
 )
 # Cuántos se procesan a la vez; el resto espera. Es un cupo aparte del que usan los pedidos,
 # para que subir muchos documentos juntos no deje a los demás sin respuesta.
@@ -61,6 +62,9 @@ class Document(BaseModel):
     folder_id: UUID | None  # Sin carpeta, lo ve toda la empresa.
     can_delete: bool  # También si lo puede mover o reemplazar.
     previous_ids: list[UUID] = []  # Las versiones que reemplazó.
+    # Si ya se buscaron sus vencimientos. "none": se subió antes de que se buscaran.
+    dates_status: Literal["none", "searching", "ready", "failed"]
+    more_dates: bool  # Puede tener más de las que se encontraron.
     replacement: Replacement | None = None
 
 
@@ -277,6 +281,31 @@ def discard_replacement(
     _discard_replacement(supabase, membership, document_id)
 
 
+@router.post("/{document_id}/dates", status_code=202)
+def search_dates(
+    document_id: UUID,
+    membership: MembershipDep,
+    supabase: SupabaseDep,
+    ai: AIDep,
+    background: BackgroundTasks,
+) -> None:
+    """Busca los vencimientos de uno que falló, o que se subió antes de que se buscaran."""
+    document = _find_own_document(supabase, membership, document_id)
+    started = (
+        supabase.table("documents")
+        .update({"dates_status": "searching"})
+        .eq("id", document["id"])
+        .eq("status", "ready")
+        .in_("dates_status", ["none", "failed"])
+        .execute()
+        .data
+    )
+    if started:
+        background.add_task(
+            _find_dates_in_turn, supabase, ai, membership.company_id, document["id"]
+        )
+
+
 def _discard_replacement(supabase: Client, membership: Membership, document_id: UUID) -> None:
     document = {"p_company_id": membership.company_id, "p_document_id": str(document_id)}
     if supabase.rpc("discard_replacement", document).execute().data:
@@ -399,6 +428,9 @@ def fail_interrupted() -> None:
         failed = (
             supabase.rpc("fail_interrupted_documents", {"p_message": INTERRUPTED}).execute().data
         )
+        supabase.table("documents").update({"dates_status": "failed"}).eq(
+            "dates_status", "searching"
+        ).execute()
     except Exception:  # La base todavía no responde, o le falta la migración.
         logger.exception("No se pudo revisar qué quedó a medio leer. Sigue así hasta otro arranque.")
         return
@@ -410,6 +442,14 @@ def fail_interrupted() -> None:
 async def _process_in_turn(supabase: Client, ai: GeminiAI, document: dict) -> None:
     async with _processing_by_company[document["company_id"]]:
         await to_thread.run_sync(process_document, supabase, ai, document, limiter=_processing)
+    await _find_dates_in_turn(supabase, ai, document["company_id"], document["id"])
+
+
+async def _find_dates_in_turn(
+    supabase: Client, ai: GeminiAI, company_id: str, document_id: str
+) -> None:
+    async with _processing_by_company[company_id]:
+        await to_thread.run_sync(find_dates, supabase, ai, document_id, limiter=_processing)
 
 
 def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
@@ -503,11 +543,12 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             supabase.table("document_chunks").insert(
                 rows[start : start + INSERT_BATCH]
             ).execute()
-        supabase.table("documents").update({"unread_images": unread_images}).eq(
-            "id", document_id
-        ).execute()
+        details = {"unread_images": unread_images, "dates_status": "searching"}
+        supabase.table("documents").update(details).eq("id", document_id).execute()
+        kept = kept_dates(supabase, document["replaces"], rows) if document["replaces"] else []
         # Si es una versión nueva, acá toma el lugar de la anterior.
-        if not supabase.rpc("finish_reading", {"p_document_id": document_id}).execute().data:
+        params = {"p_document_id": document_id, "p_kept": kept}
+        if not supabase.rpc("finish_reading", params).execute().data:
             delete_chunks()
         elif document["replaces"]:
             delete_leftover_files(supabase)

@@ -211,8 +211,8 @@ def test_losing_the_confirmation_of_the_change_does_not_lose_the_document(
 ) -> None:
     change = db._rpc_finish_reading
 
-    def lost(document_id: str) -> None:
-        change(document_id)
+    def lost(**document: object) -> None:
+        change(**document)
         raise ConnectionError("se cortó justo al contestar")
 
     monkeypatch.setattr(db, "_rpc_finish_reading", lost)

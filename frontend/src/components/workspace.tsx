@@ -4,22 +4,24 @@ import { type DragEvent, useEffect, useEffectEvent, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Company, GeneratedFile, ReadingChoice, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
+import { useDates } from "@/lib/use-dates";
 import { useDocuments } from "@/lib/use-documents";
 import { useFolders } from "@/lib/use-folders";
 import { Activity } from "./activity";
 import type { User } from "./app";
 import { Chat } from "./chat";
+import { Dates } from "./dates";
 import { Documents } from "./documents";
 import { DuplicateDialog } from "./duplicate-dialog";
 import { FilePanel } from "./file-panel";
 import { HiddenPanel } from "./hidden-panel";
 import { Icon } from "./icons";
 import { People } from "./people";
-import { Sidebar } from "./sidebar";
+import { Alerts, Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
 import { Usage } from "./usage";
 
-export type View = "chat" | "documents" | "people" | "activity" | "usage";
+export type View = "chat" | "documents" | "dates" | "people" | "activity" | "usage";
 
 /** Lo que está abierto en el panel del costado. */
 export type Shown = Source | GeneratedFile;
@@ -38,6 +40,7 @@ const fitsAll = () => window.matchMedia("(min-width: 80rem)").matches;
 export function Workspace({ company, companies, user, onSelectCompany }: Props) {
   const store = useDocuments(company.id);
   const foldersStore = useFolders(company.id);
+  const dates = useDates(company.id, store.documents);
   const chats = useConversations(company.id);
   const [view, setView] = useState<View>("chat");
   const [sidebarOpen, setSidebarOpen] = useState(isWide);
@@ -60,7 +63,11 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   const shownFrom = conversation?.exchanges?.find(({ answer }) =>
     [answer?.file, ...(answer?.sources ?? [])].includes(shown),
   );
-  const lost = shown && conversation?.exchanges && !shownFrom;
+  const lost =
+    shown &&
+    (view === "dates" && "document_id" in shown
+      ? !dates.found?.dates.some(({ document_id }) => document_id === shown.document_id)
+      : conversation?.exchanges && !shownFrom);
   const folder =
     view === "documents" ? foldersStore.folders.find(({ id }) => id === folderId) : undefined;
 
@@ -110,6 +117,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
       void store.refresh();
       void foldersStore.refresh();
     }
+    if (next === "documents" || next === "dates") void dates.refresh();
     if (!isWide()) toggleSidebar(false);
   }
 
@@ -183,6 +191,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
           view={view}
           chats={chats}
           activeKey={activeKey}
+          alerts={dates.alerts}
           onNewChat={() => open("chat")}
           onOpenChat={(key) => open("chat", key)}
           onRemoveChat={removeChat}
@@ -230,6 +239,18 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             >
               <Icon name="plus" />
             </button>
+            {dates.alerts > 0 && (
+              <button
+                type="button"
+                title="Vencimientos"
+                onClick={() => open("dates")}
+                className="ml-auto flex items-center gap-2 rounded-control px-2 text-faded hover:bg-soft hover:text-ink"
+              >
+                <Icon name="bell" />
+                <span className="sr-only">Vencimientos:</span>
+                <Alerts count={dates.alerts} />
+              </button>
+            )}
           </div>
         )}
         {view === "chat" && (
@@ -265,8 +286,11 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             }}
             onFiles={upload}
             onRemove={removeDocument}
+            dates={dates.found?.dates ?? []}
+            onOpenDates={() => open("dates")}
           />
         )}
+        {view === "dates" && <Dates isAdmin={company.is_admin} store={dates} onShow={show} />}
         {view === "people" && (
           <People companyId={company.id} userId={user.id} isAdmin={company.is_admin} />
         )}

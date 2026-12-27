@@ -147,9 +147,11 @@ def test_one_company_does_not_make_the_others_wait(monkeypatch: pytest.MonkeyPat
     async def upload_many() -> None:
         async with anyio.create_task_group() as tasks:
             for company in [COMPANY_A] * 6 + [COMPANY_B]:
-                tasks.start_soon(documents._process_in_turn, None, None, {"company_id": company})
+                document = {"id": "", "company_id": company}
+                tasks.start_soon(documents._process_in_turn, None, None, document)
 
     monkeypatch.setattr(documents, "process_document", slow)
+    monkeypatch.setattr(documents, "find_dates", lambda *_: None)
     anyio.run(upload_many)
     assert COMPANY_B in started[:3]
     assert len(started) == 7

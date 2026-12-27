@@ -1,9 +1,7 @@
 """Resume un documento o compara dos. Los lee enteros, y no solo lo más parecido a una pregunta."""
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from functools import cached_property
 from math import ceil
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -18,19 +16,17 @@ from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import without_head
 from app.conversations import SavedExchange, require_conversation, save_exchange
 from app.documents import current_documents
-from app.file_requests import MAX_SHOWN_SOURCES, in_reading_order
+from app.file_requests import MAX_SHOWN_SOURCES
 from app.pages import page_label
 from app.streaming import OnText, stream
 from app.usage import quota, recorded
+from app.whole_documents import Passage, WholeDocument, in_reading_order, squash, trim
 
 router = APIRouter(prefix="/companies/{company_id}/readings", tags=["lecturas"])
 
 MAX_CHARS = 400_000  # Por pedido, entre los dos si es una comparación.
 CHARS_PER_PAGE = 3_000  # Para calcular cuántas páginas serían, en lo que no las tiene.
-MIN_QUOTE = 5  # Letras. Algo más corto está en cualquier documento.
 MAX_LISTED = 20
-SENTENCE_END = re.compile(r"(?<=[.;!?])\s+|\s*\n\s*")
-PAGE_NUMBER = re.compile(r"(p[áa]g(ina|\.)?\s*)?\d+\s*((de|/)\s*\d+)?", re.IGNORECASE)
 
 type Task = Literal["summary", "comparison"]
 
@@ -79,74 +75,6 @@ class TooLong(HTTPException):
     def __init__(self, message: str, reading: LongReading) -> None:
         super().__init__(413, message)
         self.reading = reading
-
-
-@dataclass(frozen=True)
-class Passage:
-    """Algo que dice un documento, y entre qué letras está sin contar los espacios."""
-
-    text: str
-    start: int
-    end: int
-    fragment: dict
-
-    def overlaps(self, other: "Passage") -> bool:
-        return self.start < other.end and other.start < self.end
-
-
-@dataclass(frozen=True)
-class WholeDocument:
-    id: str
-    filename: str
-    created_at: str
-    unread_images: int
-    first_page: int | None
-    last_page: int | None
-    fragments: list[dict]
-
-    @cached_property
-    def text(self) -> str:
-        return _squash(" ".join(fragment["content"] for fragment in self.fragments))
-
-    @property
-    def pages(self) -> list[dict]:
-        """El texto página por página, como se le manda a la IA."""
-        pages: list[dict] = []
-        for fragment in self.fragments:
-            if not pages or pages[-1]["page"] != fragment["page_number"]:
-                pages.append({"page": fragment["page_number"], "text": fragment["content"]})
-            else:
-                pages[-1]["text"] += f"\n{fragment['content']}"
-        return pages
-
-    @cached_property
-    def sentences(self) -> list[Passage]:
-        found, end = [], 0
-        for fragment in self.fragments:
-            for text in SENTENCE_END.split(fragment["content"]):
-                start, end = end, end + len(_squash(text))
-                found.append(Passage(text, start, end, fragment))
-        return found
-
-    def find(self, quote: str) -> Passage | None:
-        """None si no está tal cual."""
-        wanted = _squash(quote)
-        start = self.text.find(wanted) if len(wanted) >= MIN_QUOTE else -1
-        if start == -1:
-            return None
-        [first, *_] = (sentence for sentence in self.sentences if start < sentence.end)
-        return Passage(quote, start, start + len(wanted), first.fragment)
-
-    def missing_in(self, other: "WholeDocument") -> list[Passage]:
-        """Las frases que el otro no dice en ningún lado."""
-        there = other.text.casefold()
-        return [
-            sentence
-            for sentence in self.sentences
-            if sentence.end - sentence.start >= MIN_QUOTE
-            and not PAGE_NUMBER.fullmatch(sentence.text)
-            and _squash(sentence.text).casefold() not in there
-        ]
 
 
 @dataclass(frozen=True)
@@ -348,10 +276,10 @@ def _compare(
 
 def _prove(change: Change, first: WholeDocument, second: WholeDocument) -> list[Passage] | None:
     """Dónde está cada cita. None si alguna no está, o si no es una diferencia."""
-    before, after = (_trim(quote) for quote in (change.first_quote, change.second_quote))
+    before, after = (trim(quote) for quote in (change.first_quote, change.second_quote))
     in_first, in_second = first.find(before), second.find(after)
     if change.kind == "changed":
-        if in_first and in_second and _squash(before) != _squash(after):
+        if in_first and in_second and squash(before) != squash(after):
             return [in_first, in_second]
     elif change.kind == "added":
         if in_second and not first.find(after):
@@ -377,7 +305,7 @@ def _check_whole(row: dict) -> WholeDocument:
     # Al juntar los fragmentos se saca lo que se repite de uno a otro: cada uno tiene que seguir.
     text, position = document.text, 0
     for chunk in chunks:
-        position = text.find(_squash(without_head(chunk["content"])), max(position, 0))
+        position = text.find(squash(without_head(chunk["content"])), max(position, 0))
         if position == -1:
             break
     if received != (row["chunk_count"], row["char_count"]) or position == -1:
@@ -428,12 +356,3 @@ def _request_text(documents: list[WholeDocument]) -> str:
         for document in documents
     ]
     return f"Compará {names[0]} con {names[1]}" if len(names) == 2 else f"Resumí {names[0]}"
-
-
-def _squash(text: str) -> str:
-    """Sin espacios ni renglones: en un PDF pueden caer en cualquier lado."""
-    return re.sub(r"\s+", "", text)
-
-
-def _trim(quote: str) -> str:
-    return " ".join(quote.split()).strip("«»“”\"'… ")

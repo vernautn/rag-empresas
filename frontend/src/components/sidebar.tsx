@@ -15,6 +15,8 @@ type Props = {
   view: View;
   chats: ReturnType<typeof useConversations>;
   activeKey?: string;
+  /** Cuántos vencimientos avisan y todavía no vio. */
+  alerts: number;
   onNewChat: () => void;
   onOpenChat: (key: string) => void;
   onRemoveChat: (key: string) => Promise<void>;
@@ -25,6 +27,16 @@ type Props = {
 
 const ITEM =
   "flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left font-semibold text-faded transition-colors hover:bg-page hover:text-ink aria-[current]:bg-soft aria-[current]:text-ink";
+
+export function Alerts({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="ml-auto rounded-full bg-pen px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+      {count}
+      <span className="sr-only">{count === 1 ? " aviso" : " avisos"}</span>
+    </span>
+  );
+}
 
 export function Sidebar(props: Props) {
   const { company, companies, email, view, chats, activeKey } = props;
@@ -60,6 +72,16 @@ export function Sidebar(props: Props) {
         >
           <Icon name="file" />
           Documentos
+        </button>
+        <button
+          type="button"
+          aria-current={view === "dates" ? "page" : undefined}
+          onClick={() => props.onOpenView("dates")}
+          className={ITEM}
+        >
+          <Icon name="bell" />
+          Vencimientos
+          <Alerts count={props.alerts} />
         </button>
         <button
           type="button"

@@ -1,9 +1,10 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { type CompanyDocument, errorMessage, type Folder } from "@/lib/api";
+import { type CompanyDocument, type DocumentDate, errorMessage, type Folder } from "@/lib/api";
 import { STATUS } from "@/lib/use-documents";
 import { ConfirmButton } from "./confirm-button";
+import { DocumentDates } from "./document-dates";
 import { Icon } from "./icons";
 import { UploadButton } from "./upload-button";
 
@@ -16,6 +17,7 @@ const STATUS_STYLE = {
 
 type Props = {
   document: CompanyDocument;
+  dates: DocumentDate[];
   folders: Folder[];
   /** En la lista de todos, dice en qué carpeta está. */
   showFolder: boolean;
@@ -25,6 +27,8 @@ type Props = {
   /** Saca el aviso de que no se pudo reemplazar. */
   onDismiss: () => Promise<void>;
   onRemove: () => Promise<void>;
+  onOpenDates: () => void;
+  onFindDates: () => Promise<void>;
 };
 
 const ACTION =
@@ -110,6 +114,12 @@ export function DocumentRow(props: Props) {
         )}
         {error && <p className="mt-1 text-fault">{error}</p>}
       </div>
+      <DocumentDates
+        document={document}
+        dates={props.dates}
+        onOpen={props.onOpenDates}
+        onSearch={() => attempt(props.onFindDates)}
+      />
       {moving && (
         <MoveForm
           current={folder_id}

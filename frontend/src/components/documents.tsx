@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { DocumentDate } from "@/lib/api";
 import type { DocumentsState } from "@/lib/use-documents";
 import type { FoldersState } from "@/lib/use-folders";
 import { DocumentRow } from "./document-row";
@@ -15,9 +16,11 @@ type Props = {
   foldersStore: FoldersState;
   /** Sin esto, se ven los documentos de todas las carpetas. */
   folderId?: string;
+  dates: DocumentDate[];
   onOpenFolder: (id?: string) => void;
   onFiles: (files: File[]) => void;
   onRemove: (id: string) => Promise<void>;
+  onOpenDates: () => void;
 };
 
 const PILL =
@@ -27,6 +30,7 @@ const FILTER = `${PILL} bg-sheet text-faded hover:bg-soft hover:text-ink aria-pr
 export function Documents(props: Props) {
   const { companyId, isAdmin, store, foldersStore, folderId, onOpenFolder, onFiles, onRemove } =
     props;
+  const { dates, onOpenDates } = props;
   const { documents, loadError, uploading, rejected, refresh, move } = store;
   const { folders } = foldersStore;
   const [editing, setEditing] = useState<"new" | "current">();
@@ -189,6 +193,9 @@ export function Documents(props: Props) {
               onReplace={(file) => store.replace(document.id, file)}
               onDismiss={() => store.dismissReplacement(document.id)}
               onRemove={() => onRemove(document.id)}
+              dates={dates.filter(({ document_id }) => document_id === document.id)}
+              onOpenDates={onOpenDates}
+              onFindDates={() => store.findDates(document.id)}
             />
           ))}
         </ul>

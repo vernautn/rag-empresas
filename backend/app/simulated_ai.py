@@ -8,11 +8,13 @@ import re
 import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Sequence
+from datetime import date
 from difflib import SequenceMatcher
 from itertools import zip_longest
 from time import sleep
 
-from app.ai import EMBEDDING_DIMENSIONS, Answer, Change, Overview, Point
+from app.ai import EMBEDDING_DIMENSIONS, Answer, Change, FoundDate, Overview, Point
+from app.date_text import calculated_dates, dates_in
 from app.files import Block, Column, ExcelContent, FileFormat, Row, Sheet, WordContent
 
 WORD_SECONDS = 0.05  # Lo que tarda en escribir cada palabra, para que se vea crecer.
@@ -73,6 +75,16 @@ class SimulatedAI:
                 start = fragment["content"].splitlines()[0][:200]
                 yield Point(text=f"{MARK} {start}", fragment=number)
             previous = page
+
+    def find_dates(self, today: date, fragments: Sequence[dict]) -> list[FoundDate]:
+        """Las de cada renglón que dice que algo vence."""
+        return [
+            FoundDate(title=f"{MARK} Vencimiento", quote=line, start_quote="", date=str(found))
+            for fragment in fragments
+            for line in fragment["content"].splitlines()
+            if "vence" in line.lower()
+            for found in sorted(calculated_dates(line) or dates_in(line))
+        ]
 
     def compare(
         self,

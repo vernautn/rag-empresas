@@ -6,10 +6,10 @@ from supabase import Client
 
 from app.ai import GeminiAI
 from app.auth import Membership
-from app.chunking import without_overlap
 from app.documents import current_documents
 from app.files import FileFormat, GeneratedFile, cited_numbers
 from app.pages import page_label
+from app.whole_documents import in_reading_order, read_chunks
 
 # Cerca de 60 mil tokens: entra holgado en el límite por minuto del plan gratis de Gemini.
 MAX_CHARS = 200_000
@@ -17,7 +17,6 @@ MAX_DOCUMENTS = 100
 MAX_PARTIAL_FRAGMENTS = 50
 MAX_SHOWN_SOURCES = 12
 MAX_ATTEMPTS = 3
-PAGE_SIZE = 1000  # Máximo de filas que devuelve Supabase por consulta.
 
 
 @dataclass(frozen=True)
@@ -111,7 +110,7 @@ def _try_to_read(
             available -= document["char_count"]
         (complete if fits else partial)[document["document_id"]] = document["filename"]
 
-    chunks = _read_chunks(supabase, membership.company_id, list(complete)) if complete else []
+    chunks = read_chunks(supabase, membership.company_id, list(complete)) if complete else []
     expected = sum(d["char_count"] for d in ranked if d["document_id"] in complete)
     whole = sum(len(chunk["content"]) for chunk in chunks) == expected
     fragments = in_reading_order(chunks, complete)
@@ -123,49 +122,3 @@ def _try_to_read(
         )
         fragments += [f for f in best if f["document_id"] in partial]
     return fragments, partial, whole
-
-
-def _read_chunks(supabase: Client, company_id: str, document_ids: list[str]) -> list[dict]:
-    rows: list[dict] = []
-    while len(rows) % PAGE_SIZE == 0:
-        page = (
-            supabase.table("document_chunks")
-            .select("id, document_id, page_number, content")
-            .eq("company_id", company_id)
-            .in_("document_id", document_ids)
-            .order("document_id")
-            .order("chunk_index")
-            .range(len(rows), len(rows) + PAGE_SIZE - 1)
-            .execute()
-            .data
-        )
-        if not page:
-            break
-        rows += page
-    return rows
-
-
-def in_reading_order(rows: list[dict], names: dict[str, str]) -> list[dict]:
-    """Los fragmentos de esos documentos, sin lo que se repite de uno a otro."""
-    # Los más relacionados con el pedido van primero; dentro de cada uno, en orden.
-    position = {document_id: index for index, document_id in enumerate(names)}
-    rows.sort(key=lambda row: position[row["document_id"]])
-    fragments: list[dict] = []
-    previous: dict | None = None
-    for row in rows:
-        text = row["content"]
-        if previous and all(previous[k] == row[k] for k in ("document_id", "page_number")):
-            # Lo repetido entre fragmentos haría aparecer dos veces la misma fila.
-            text = without_overlap(previous["content"], text)
-        previous = row
-        if text:
-            fragments.append(
-                {
-                    "chunk_id": row["id"],
-                    "document_id": row["document_id"],
-                    "filename": names[row["document_id"]],
-                    "page_number": row["page_number"],
-                    "content": text,
-                }
-            )
-    return fragments

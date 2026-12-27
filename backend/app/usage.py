@@ -18,7 +18,7 @@ router = APIRouter(prefix="/companies/{company_id}/usage", tags=["uso"])
 logger = logging.getLogger(__name__)
 
 type Kind = Literal["questions", "files", "documents", "readings"]
-type Operation = Literal["question", "file", "summary", "comparison", "document"]
+type Operation = Literal["question", "file", "summary", "comparison", "document", "dates"]
 
 NAMES: dict[Kind, str] = {
     "questions": "preguntas",

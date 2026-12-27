@@ -18,7 +18,8 @@ if len(sys.argv) > 1:
 
 from app.ai import AIError, counting_tokens, get_ai  # noqa: E402
 from app.config import get_settings  # noqa: E402
-from app.readings import WholeDocument, _compare, _summarize, _Writer  # noqa: E402
+from app.readings import _compare, _summarize, _Writer  # noqa: E402
+from app.whole_documents import WholeDocument  # noqa: E402
 
 PAGES = 40
 FILLER = (
@@ -79,7 +80,7 @@ def document(name: str, pages: list[str]) -> WholeDocument:
         }
         for number, text in enumerate(pages, start=1)
     ]
-    return WholeDocument(name, name, "", 0, None, None, fragments)
+    return WholeDocument(name, name, fragments)
 
 
 def measured(run) -> tuple[str, str]:

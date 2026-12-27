@@ -48,6 +48,11 @@ ROUTES = {
         "company_id": 404,
         "document_id": 404,
     },
+    ("POST", COMPANY + "/documents/{document_id}/dates"): {"company_id": 404, "document_id": 404},
+    ("GET", COMPANY + "/dates"): {"company_id": 404},
+    ("PATCH", COMPANY + "/dates/{date_id}"): {"company_id": 404, "date_id": 404},
+    ("POST", COMPANY + "/dates/seen"): {"company_id": 404, "date_ids": 204},
+    ("PUT", COMPANY + "/notice-days"): {"company_id": 404},
     ("GET", COMPANY + "/folders"): {"company_id": 404},
     ("POST", COMPANY + "/folders"): {"company_id": 404, "user_ids": 201},
     ("PUT", COMPANY + "/folders/{folder_id}"): {
@@ -84,6 +89,9 @@ ROUTES = {
 BODIES = {
     ("POST", COMPANY + "/documents"): {"files": {"file": ("nuevo.txt", b"hola")}, "data": {}},
     ("PATCH", COMPANY + "/documents/{document_id}"): {"json": {"folder_id": None}},
+    ("PATCH", COMPANY + "/dates/{date_id}"): {"json": {"status": "confirmed"}},
+    ("POST", COMPANY + "/dates/seen"): {"json": {}},
+    ("PUT", COMPANY + "/notice-days"): {"json": {"days": 7}},
     ("POST", COMPANY + "/folders"): {"json": {"name": "", "restricted": True}},
     ("PUT", COMPANY + "/folders/{folder_id}"): {"json": {"name": "", "restricted": True}},
     ("POST", COMPANY + "/invitations"): {"json": {"email": "nadie@example.com"}},
@@ -152,8 +160,18 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
         json={"email": f"invitado.{world.tag}@example.com"},
         headers=admin.headers,
     )
+    # Confirmada y para hoy: avisa.
+    [(date_id,)] = world.sql.execute(
+        "insert into public.document_dates"
+        " (company_id, document_id, due_on, found_on, title, quote, calculated, status)"
+        " values (%s, %s, current_date, current_date, 'Vence', 'Vence', false, 'confirmed')"
+        " returning id",
+        (company.id, document),
+    )
     return {
         "company_id": company.id,
+        "date_id": date_id,
+        "date_ids": [date_id],
         "user_id": member.id,
         "person_id": member.id,
         "user_ids": [member.id],
@@ -169,8 +187,10 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
 
 
 def missing(name: str) -> object:
-    if name == "exchange_id":
+    if name in ("exchange_id", "date_id"):
         return 2**53
+    if name == "date_ids":
+        return [2**53]
     if name == "documents":
         return [{"document_id": str(uuid4())}]
     return [str(uuid4())] if name.endswith("_ids") else str(uuid4())

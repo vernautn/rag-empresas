@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
@@ -8,7 +8,7 @@ from uuid import uuid4
 from PIL import Image
 from supabase import AuthApiError, PostgrestAPIError
 
-from app.ai import EMBEDDING_DIMENSIONS, Answer, Change, Overview, Point
+from app.ai import EMBEDDING_DIMENSIONS, Answer, Change, FoundDate, Overview, Point
 from app.files import ExcelContent, WordContent
 
 
@@ -137,6 +137,8 @@ class FakeQuery:
                     "replaces": None,
                     "previous_ids": [],
                     "unread_images": None,
+                    "dates_status": "none",
+                    "more_dates": False,
                 }
                 new = [defaults | row for row in new]
                 for row in new:
@@ -161,6 +163,11 @@ class FakeQuery:
                     row["conversation_exchanges"] = exchange
                     key = "conversation_exchanges.conversation_id"
                     row[key] = exchange["conversation_id"]
+            if self.name == "document_chunks":
+                new = [{"id": len(rows) + n} | row for n, row in enumerate(new)]
+            if self.name == "document_dates":
+                defaults = {"status": "proposed", "review_by": None, "notice_days": None}
+                new = [{"id": len(rows) + n} | defaults | row for n, row in enumerate(new, 1)]
             rows.extend(new)
             return SimpleNamespace(data=[dict(row) for row in new])
 
@@ -217,6 +224,8 @@ class FakeSupabase:
             "past_documents": [],
             "files_to_delete": [],
             "ai_usage": [],
+            "document_dates": [],
+            "seen_dates": [],
         }
         self.quotas = {"questions": 500, "files": 50, "documents": 200, "readings": 30}
         self.used = dict.fromkeys(self.quotas, 0)
@@ -394,7 +403,7 @@ class FakeSupabase:
         ]
         return sorted(found, key=lambda d: not d["same_content"])[:1]
 
-    def _rpc_finish_reading(self, document_id: str) -> bool:
+    def _rpc_finish_reading(self, document_id: str, kept: list[dict] = ()) -> bool:
         if ("documents", "swap") in self.failures:
             raise RuntimeError("falla simulada")
         documents = {d["id"]: d for d in self.tables["documents"]}
@@ -418,6 +427,16 @@ class FakeSupabase:
                 "folder_id": old["folder_id"],
                 "uploaded_by": old["uploaded_by"],
             }
+            pages = {row["id"]: row["page_number"] for row in kept}
+            for row in self.tables["document_dates"]:
+                same = row["id"] in pages
+                if row["document_id"] != old["id"] or row["status"] == "proposed":
+                    continue
+                if same or row["status"] != "dismissed":
+                    row |= {"document_id": new["id"], "page_number": pages.get(row["id"])}
+                    row["review_by"] = None if same else new["uploaded_by"]
+                    if not same or row["status"] == "review":
+                        row["status"] = "confirmed" if same else "review"
             self._drop(old)
             self.tables["files_to_delete"].append({"storage_path": old["storage_path"]})
         new.update(changes)
@@ -438,7 +457,8 @@ class FakeSupabase:
     def _drop(self, document: dict) -> None:
         """Con lo que la base borra en cascada."""
         id = document["id"]
-        for name, column in (("documents", "id"), ("document_chunks", "document_id")):
+        inside = ("document_chunks", "document_dates")
+        for name, column in (("documents", "id"), *((name, "document_id") for name in inside)):
             self.tables[name] = [r for r in self.tables[name] if r[column] != id]
         for exchange in self.tables["conversation_exchanges"]:
             exchange["exchange_sources"] = [
@@ -693,6 +713,8 @@ class FakeAI:
         self.points: list[Point] | None = None  # Si no se eligen, uno por fragmento.
         self.related, self.overview = True, "Son dos contratos."
         self.changes: list[Change] = []
+        self.dates: list[FoundDate] = []
+        self.seen_for_dates: list[dict] | None = None
         self.broken: Exception | None = None  # Falla después de escribir el texto.
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
@@ -739,6 +761,11 @@ class FakeAI:
         yield from default if self.points is None else self.points
         if self.broken:
             raise self.broken
+
+    def find_dates(self, _today: date, fragments: list[dict]) -> list[FoundDate]:
+        self._maybe_fail()
+        self.seen_for_dates = fragments
+        return self.dates
 
     def compare(
         self, first: list[dict], second: list[dict], *only_in_one: list[str]
