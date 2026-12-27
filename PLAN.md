@@ -4,6 +4,7 @@ Rama de trabajo: `mejoras-empresa`. Escrito el 24/12/2026 sobre el commit `a46c1
 
 - [Decisiones que tenés que tomar](#decisiones-que-tenés-que-tomar)
 - [Qué falta para poder probar todo](#qué-falta-para-poder-probar-todo)
+- [Cómo pasa a la app verdadera](#cómo-pasa-a-la-app-verdadera)
 - [Cómo se trabaja](#cómo-se-trabaja)
 - [Lo que encontré en el código](#lo-que-encontré-en-el-código)
 - [Orden de las etapas](#orden-de-las-etapas)
@@ -44,6 +45,17 @@ Las que dicen **frena** hay que contestarlas antes de esa etapa. En las demás, 
 Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apagando lo que no se usa, pero va a ir lenta: por eso las pruebas completas corren además en GitHub.
 
 **No se va a poder probar todavía:** que las copias corran solas todos los días (GitHub solo ejecuta tareas programadas desde `main`, así que hay que pasar la etapa 1 a `main` primero) y cómo se comporta con muchas empresas a la vez.
+
+## Cómo pasa a la app verdadera
+
+Al 27/12/2026 están hechas las etapas 0 a 8, salvo T1.5, y todo está solo en esta rama. **Hasta terminar estos pasos, la app verdadera (`serve.py produccion`) se prende desde `main`:** con esta rama falla, porque a su base le faltan las tablas nuevas.
+
+1. Hacer la primera copia real y comprobar que se puede restaurar (T1.5, D2 y D3).
+2. Con la app apagada, aplicar en la base verdadera, en orden, las diez migraciones de `supabase/migrations/` que van de `20261224180500` a `20261227050000`.
+3. Pasar la rama a `main` y prender desde ahí la API y la web nuevas. Van juntas con las migraciones: con una sola de las dos partes, no se puede subir ni borrar documentos.
+4. Desde ese momento, GitHub hace la copia de todos los días.
+
+Antes de subir documentos reales: Gemini pago (D5). Antes de publicar: cuánto dura el registro de actividad (D9).
 
 ## Cómo se trabaja
 
