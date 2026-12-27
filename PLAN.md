@@ -62,8 +62,8 @@ Antes de subir documentos reales: Gemini pago (D5). Antes de publicar: cuánto d
 Desde el 26/12/2026, a pedido tuyo, sin subagentes. La sesión principal hace una tarea por vez:
 
 1. La programa, con sus tests.
-2. Corre todo, la prueba en el navegador si cambia algo que se ve, y busca cómo romperla: datos de otra empresa, carpetas privadas, permisos y claves.
-3. Marca la tarea en este archivo, hace el commit, lo sube a la rama y comprueba que GitHub dé verde.
+2. Corre en esta compu las pruebas de lo que cambió, la mira en el navegador si cambia algo que se ve, y busca cómo romperla: datos de otra empresa, carpetas privadas, permisos y claves.
+3. Marca la tarea en este archivo, hace el commit y lo sube a la rama. GitHub corre la tanda completa: hasta que dé verde, la tarea no está terminada (desde el 27/12/2026, a pedido tuyo, para no correr todo dos veces).
 
 Hasta T0.6, cada tarea la hizo `programador` y la aprobaron `revisor` y `seguridad` (`.claude/agents/`). Siguen ahí por si los querés volver a usar.
 
