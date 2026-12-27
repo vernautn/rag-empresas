@@ -9,9 +9,18 @@ from openpyxl import Workbook
 
 from app import extraction, office, sandbox
 from app.chunking import MAX_REPEATED_HEAD, split_page
-from app.extraction import DOCX, PDF, PNG, XLSX, detect_type, extract_pages, read_file
+from app.extraction import (
+    DOCX,
+    PDF,
+    PNG,
+    XLSX,
+    detect_type,
+    extract_pages,
+    prepare_logo,
+    read_file,
+)
 from app.pages import ExtractionError, Page, TooMuchText
-from app.sandbox import read_isolated
+from app.sandbox import isolated, read_isolated
 from tests.helpers import make_image, make_pdf
 
 
@@ -39,6 +48,7 @@ def test_reads_like_the_normal_reader() -> None:
     assert read_isolated(pdf, PDF) == read_file(pdf, PDF)
     image = make_image()
     assert read_isolated(image, PNG) == read_file(image, PNG)
+    assert isolated(prepare_logo, image, PNG) == prepare_logo(image, PNG)
 
 
 def test_readable_errors_come_back() -> None:

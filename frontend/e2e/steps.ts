@@ -38,8 +38,15 @@ export async function upload(page: Page, button: string, name: string, content: 
   await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("Listo");
 }
 
-/** Devuelve la respuesta, cuando ya está. */
+/** Devuelve la respuesta, cuando ya está entera. */
 export async function ask(page: Page, question: string): Promise<Locator> {
+  const answer = await startAsking(page, question);
+  await expect(answer).not.toContainText("Escribiendo la respuesta…");
+  return answer;
+}
+
+/** Devuelve la respuesta apenas empieza a escribirse. */
+export async function startAsking(page: Page, question: string): Promise<Locator> {
   await page.getByRole("textbox", { name: "Tu pregunta" }).fill(question);
   await page.getByRole("button", { name: "Enviar pregunta" }).click();
   const answer = page.getByRole("article").filter({ hasText: question });

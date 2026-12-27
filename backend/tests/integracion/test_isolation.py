@@ -83,6 +83,10 @@ ROUTES = {
         "documents": 404,
     },
     ("GET", COMPANY + "/usage"): {"company_id": 404},
+    ("GET", COMPANY + "/brand"): {"company_id": 404},
+    ("PUT", COMPANY + "/brand"): {"company_id": 404},
+    ("GET", COMPANY + "/brand/logo"): {"company_id": 404},
+    ("POST", COMPANY + "/brand/sample"): {"company_id": 404},
     ("POST", "/invitations/{invitation_id}/accept"): {"invitation_id": 404},
     ("DELETE", "/invitations/{invitation_id}"): {"invitation_id": 204},
 }
@@ -99,6 +103,8 @@ BODIES = {
     ("POST", COMPANY + "/questions"): {"json": {"question": "¿?"}},
     ("POST", COMPANY + "/questions/stream"): {"json": {"question": "¿?"}},
     ("POST", COMPANY + "/readings/stream"): {"json": {"documents": []}},
+    ("PUT", COMPANY + "/brand"): {"files": {"nada": (None, "")}, "data": {"footer": "Otro"}},
+    ("POST", COMPANY + "/brand/sample"): {"files": {"nada": (None, "")}, "data": {}},
     ("PATCH", CHAT): {"json": {"title": "Otro nombre"}},
     ("POST", COMPANY + "/conversations/search"): {"json": {"text": "precios"}},
 }
@@ -160,6 +166,7 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
         json={"email": f"invitado.{world.tag}@example.com"},
         headers=admin.headers,
     )
+    world.brand(admin, company, f"Marca de {company.id}")
     # Confirmada y para hoy: avisa.
     [(date_id,)] = world.sql.execute(
         "insert into public.document_dates"
@@ -255,6 +262,7 @@ def test_lists_do_not_mix_companies(
     theirs = fill(world, ai, foreign, other)
     hidden = [value for value in theirs.values() if isinstance(value, str)] + ["precios.txt"]
     world.upload(ana, company, "horarios.txt")
+    world.brand(ana, company, "Marca de Ana")
 
     world.ask(ana, company)
     assert [fragment["filename"] for fragment in ai.seen] == ["horarios.txt"]

@@ -8,6 +8,7 @@ import ctypes
 import multiprocessing
 import os
 import sys
+from collections.abc import Callable
 from multiprocessing.connection import Connection
 
 from app.extraction import Reading, read_file
@@ -18,12 +19,16 @@ MAX_MEMORY_BYTES = 1024**3
 
 
 def read_isolated(content: bytes, mime_type: str) -> Reading:
+    return isolated(read_file, content, mime_type)
+
+
+def isolated[T](read: Callable[[bytes, str], T], content: bytes, mime_type: str) -> T:
     # "spawn" arranca de cero: el proceso no hereda la memoria del servidor, donde están las claves.
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
         target=_work,
-        args=(sender, content, mime_type, MAX_SECONDS, MAX_MEMORY_BYTES),
+        args=(sender, read, content, mime_type, MAX_SECONDS, MAX_MEMORY_BYTES),
         daemon=True,
     )
     process.start()
@@ -44,12 +49,17 @@ def read_isolated(content: bytes, mime_type: str) -> Reading:
 
 
 def _work(
-    sender: Connection, content: bytes, mime_type: str, max_seconds: int, max_memory: int
+    sender: Connection,
+    read: Callable[[bytes, str], object],
+    content: bytes,
+    mime_type: str,
+    max_seconds: int,
+    max_memory: int,
 ) -> None:
     os.environ.clear()  # Ahí podrían estar las claves, y para leer un archivo no hacen falta.
     _limit_this_process(max_seconds, max_memory)
     try:
-        result = read_file(content, mime_type)
+        result = read(content, mime_type)
     except ExtractionError as error:
         result = str(error)
     sender.send(result)

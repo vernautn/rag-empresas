@@ -14,6 +14,9 @@ from app.auth import UserDep
 MAX_FILE_BYTES = 20 * 1024 * 1024
 FILE_TOO_LARGE = "El archivo supera el máximo de 20 MB"
 MAX_UPLOAD_BYTES = MAX_FILE_BYTES + 64 * 1024  # El formulario agrega algo alrededor del archivo.
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+LOGO_TOO_LARGE = "El logo supera el máximo de 2 MB"
+MAX_BRAND_BYTES = MAX_LOGO_BYTES + 64 * 1024
 MAX_JSON_BYTES = 256 * 1024
 
 MAX_SLOW_REQUESTS = 4  # Por persona.
@@ -42,9 +45,7 @@ class BodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        upload = scope["path"].endswith("/documents")
-        limit = MAX_UPLOAD_BYTES if upload else MAX_JSON_BYTES
-        message = FILE_TOO_LARGE if upload else "El pedido es demasiado grande"
+        limit, message = _limit_for(scope["path"])
         declared = Headers(scope=scope).get("content-length", "0")
         if not declared.isdecimal() or int(declared) > limit:
             await JSONResponse({"detail": message}, 413)(scope, receive, send)
@@ -62,6 +63,14 @@ class BodyLimit:
             return part
 
         await self.app(scope, limited_receive, send)
+
+
+def _limit_for(path: str) -> tuple[int, str]:
+    if path.endswith("/documents"):
+        return MAX_UPLOAD_BYTES, FILE_TOO_LARGE
+    if path.endswith(("/brand", "/brand/sample")):
+        return MAX_BRAND_BYTES, LOGO_TOO_LARGE
+    return MAX_JSON_BYTES, "El pedido es demasiado grande"
 
 
 class SecurityHeaders:

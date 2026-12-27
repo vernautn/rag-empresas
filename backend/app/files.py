@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from typing import Annotated, Literal
+from typing import Literal
 
 from docx import Document
 from docx.oxml import OxmlElement
@@ -15,10 +15,12 @@ from openpyxl import Workbook
 from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from pydantic import AfterValidator, BaseModel
+from pydantic import BaseModel
 
-# Ni Word, ni Excel, ni Postgres aceptan estos caracteres.
-_FORBIDDEN = re.compile("[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]")
+from app.brand import Brand, color_over
+from app.text import Text
+from app.word_brand import dress
+
 _NUMBER = re.compile(r"-?(0|[1-9]\d{0,14})(\.\d+)?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -41,7 +43,6 @@ MEDIA_TYPES = {
 }
 
 type Value = str | int | float | date
-Text = Annotated[str, AfterValidator(lambda text: _FORBIDDEN.sub("", text).strip())]
 
 
 # Los campos no llevan valores por defecto: Gemini no los acepta en el esquema.
@@ -126,11 +127,11 @@ class GeneratedFile(BaseModel):
         title = re.sub(r'[\\/:*?"<>|\s_]+', " ", self.content.title)[:80].strip(" .")
         return f"{title or 'Archivo'}.{self.extension}"
 
-    def render(self) -> bytes:
-        """El Word o el Excel. El PDF lo arma `app.pdf`."""
+    def render(self, brand: Brand | None = None) -> bytes:
+        """El Word o el Excel, que no lleva la imagen de la empresa. El PDF lo arma `app.pdf`."""
         if isinstance(self.content, ExcelContent):
             return _render_excel(self.content, self.labels)
-        return _render_word(self.content, self.labels)
+        return _render_word(self.content, self.labels, brand)
 
     def preview(self) -> ExcelPreview | WordPreview:
         if isinstance(self.content, ExcelContent):
@@ -308,13 +309,17 @@ def _preview_word(content: WordContent, labels: dict[int, str]) -> WordPreview:
     return WordPreview(format="docx", title=content.title, blocks=blocks, sources=list(numbers))
 
 
-def _render_word(content: WordContent, labels: dict[int, str]) -> bytes:
+def _render_word(content: WordContent, labels: dict[int, str], brand: Brand | None) -> bytes:
     preview = _preview_word(content, labels)
     document = Document()
     document.core_properties.author = "RAG Empresas"
     document.core_properties.title = content.title[:255]
     for language in document.styles.element.iter(qn("w:lang")):
         language.set(qn("w:val"), "es-AR")  # Si no, Word marca todo como error de ortografía.
+
+    if brand:
+        dress(document, brand)
+    color = brand.data.color if brand else ""
 
     document.add_heading(preview.title, level=0)
     for block in preview.blocks:
@@ -325,7 +330,7 @@ def _render_word(content: WordContent, labels: dict[int, str]) -> bytes:
             if block.text:
                 document.add_paragraph().add_run(block.text).bold = True
             if block.table:
-                _add_table(document, block.table)
+                _add_table(document, block.table, color)
             paragraph = document.add_paragraph()
         else:
             style = "List Bullet" if block.type == "bullet" else None
@@ -341,7 +346,7 @@ def _render_word(content: WordContent, labels: dict[int, str]) -> bytes:
     return _saved(document)
 
 
-def _add_table(document, rows: list[list[str]]) -> None:
+def _add_table(document, rows: list[list[str]], color: str) -> None:
     width = max(map(len, rows))
     table = document.add_table(rows=len(rows), cols=width, style="Table Grid")
     for index, (row, texts) in enumerate(zip(table.rows, rows, strict=True)):
@@ -349,9 +354,11 @@ def _add_table(document, rows: list[list[str]]) -> None:
             run = cell.paragraphs[0].add_run(text)
             if index == 0:
                 run.bold = True
+                if color:
+                    run.font.color.rgb = RGBColor.from_string(color_over(color)[1:].upper())
                 shading = OxmlElement("w:shd")
                 shading.set(qn("w:val"), "clear")
-                shading.set(qn("w:fill"), HEADER_COLOR)
+                shading.set(qn("w:fill"), color[1:].upper() or HEADER_COLOR)
                 cell._tc.get_or_add_tcPr().append(shading)
     # Si la tabla sigue en otra página, el encabezado se repite.
     table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))

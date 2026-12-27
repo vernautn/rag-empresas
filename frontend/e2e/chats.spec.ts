@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ask, goTo, logIn, upload } from "./steps";
+import { goTo, logIn, startAsking, upload } from "./steps";
 import { expect, test } from "./world";
 
 const STEPS = Array.from({ length: 90 }, (_, number) => `paso${number}`).join(" ");
@@ -28,7 +28,7 @@ test("E2E-8a: la respuesta se ve crecer, y recargar a la mitad no la pierde", as
   await start(page, await world.office(), world.password);
 
   await test.step("El texto crece, y las fuentes van al final", async () => {
-    const answer = await ask(page, QUESTION);
+    const answer = await startAsking(page, QUESTION);
     await expect(answer).toContainText("paso5 ");
     await expect(answer).not.toContainText(LAST);
     // Un lector de pantalla no lee cada palabra suelta: espera a que esté entera.
@@ -57,7 +57,7 @@ test("E2E-8a: la respuesta se ve crecer, y recargar a la mitad no la pierde", as
   await test.step("Recargar a la mitad: se termina igual y cuenta una sola vez", async () => {
     const question = "¿Quién revisa la caldera?";
     await page.getByRole("button", { name: "Nuevo chat" }).click();
-    const answer = await ask(page, question);
+    const answer = await startAsking(page, question);
     await expect(answer).not.toContainText(LAST);
     await expect(async () => {
       await page.reload();

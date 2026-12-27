@@ -45,6 +45,7 @@ MAX_OCR_BYTES = 60 * 1024 * 1024
 OCR_WORKERS = 4
 MAX_IMAGE_SIDE = 3000
 MAX_IMAGE_PIXELS = 80_000_000
+MAX_LOGO_SIDE = 1200
 
 UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0"  # Office antiguo, o moderno con contraseña.
@@ -212,20 +213,33 @@ def _images_in(page: PageObject) -> set[object]:
 
 def _prepare_image(content: bytes, mime_type: str) -> bytes:
     """Endereza la foto, limita su tamaño y la convierte a JPEG."""
+    image = _open_image(content, mime_type, MAX_IMAGE_SIDE)
+    # Fondo blanco: si no, el texto negro sobre transparente se pierde.
+    canvas = Image.new("RGB", image.size, "white")
+    canvas.paste(image, mask=image.getchannel("A"))
+    output = BytesIO()
+    canvas.save(output, "JPEG", quality=90)
+    return output.getvalue()
+
+
+def prepare_logo(content: bytes, mime_type: str) -> bytes:
+    """Una imagen nueva, en PNG y con sus partes transparentes. También se usa en `app.sandbox`."""
+    output = BytesIO()
+    _open_image(content, mime_type, MAX_LOGO_SIDE).save(output, "PNG")
+    return output.getvalue()
+
+
+def _open_image(content: bytes, mime_type: str, max_side: int) -> Image.Image:
     try:
         with Image.open(BytesIO(content), formats=[IMAGE_FORMATS[mime_type]]) as image:
             # Se revisa antes de decodificar, para no agotar la memoria.
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise ExtractionError("La imagen tiene demasiada resolución.")
             ImageOps.exif_transpose(image, in_place=True)
-            image = image.convert("RGBA")
-            image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
-            # Fondo blanco: si no, el texto negro sobre transparente se pierde.
-            canvas = Image.new("RGB", image.size, "white")
-            canvas.paste(image, mask=image.getchannel("A"))
-            output = BytesIO()
-            canvas.save(output, "JPEG", quality=90)
-            return output.getvalue()
+            plain = image.convert("RGBA")
+            plain.thumbnail((max_side, max_side))
+            plain.info.clear()  # Ahí vienen los datos de la cámara, y se guardarían.
+            return plain
     except ExtractionError:
         raise
     except Exception as error:  # Pillow también lanza tipos muy variados.

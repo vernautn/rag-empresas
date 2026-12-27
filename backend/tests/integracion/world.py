@@ -5,6 +5,7 @@ import os
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Literal
 from uuid import uuid4
 
 import httpx
@@ -18,6 +19,7 @@ from app.db import get_supabase
 from app.documents import BUCKET
 from app.files import Block, WordContent
 from scripts.sample_data import PASSWORD
+from tests.helpers import make_image
 
 ROOT = BACKEND.parent
 
@@ -141,6 +143,22 @@ class World:
         status = self.one("select status from public.documents where id = %s", document_id)
         assert status == "ready"
         return document_id
+
+    def brand(
+        self,
+        admin: Person,
+        company: Company,
+        name: str,
+        logo: Literal["nuevo", "el que está", "ninguno"] = "nuevo",
+    ) -> None:
+        """Lo que llevan los archivos de la empresa."""
+        response = self.client.put(
+            f"{company.url}/brand",
+            data={"legal_name": name, "remove_logo": logo == "ninguno"},
+            files={"logo": ("logo.png", make_image())} if logo == "nuevo" else {"-": (None, "")},
+            headers=admin.headers,
+        )
+        assert response.status_code == 204, response.text
 
     def ask(self, person: Person, company: Company, **body: object) -> httpx.Response:
         return self.client.post(

@@ -8,6 +8,7 @@ from pydantic import BaseModel, StringConstraints
 from supabase import Client, PostgrestAPIError
 
 from app.auth import Membership, MembershipDep, SupabaseDep
+from app.company_brand import load_brand
 from app.db import FOREIGN_KEY_VIOLATION
 from app.documents import current_documents
 from app.files import (
@@ -19,7 +20,7 @@ from app.files import (
     WordPreview,
 )
 from app.limits import SlowRequest
-from app.pdf import render_pdf
+from app.pdf import render_file
 
 router = APIRouter(prefix="/companies/{company_id}/conversations", tags=["chats"])
 
@@ -187,10 +188,9 @@ def download_file(
     chosen = format or file.extension
     if chosen not in DOWNLOADS[file.extension]:
         raise HTTPException(422, "Este archivo no se puede descargar en ese formato")
-    pdf = chosen == "pdf"
     name = f"{name.rpartition('.')[0]}.{chosen}"
     return Response(
-        render_pdf(file.content.title, file.preview()) if pdf else file.render(),
+        render_file(file, chosen, load_brand(supabase, membership.company_id)),
         media_type=MEDIA_TYPES[chosen],
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
     )

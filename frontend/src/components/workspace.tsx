@@ -9,6 +9,7 @@ import { useDocuments } from "@/lib/use-documents";
 import { useFolders } from "@/lib/use-folders";
 import { Activity } from "./activity";
 import type { User } from "./app";
+import { Brand } from "./brand";
 import { Chat } from "./chat";
 import { Dates } from "./dates";
 import { Documents } from "./documents";
@@ -21,7 +22,7 @@ import { Alerts, Sidebar } from "./sidebar";
 import { SourcePanel } from "./source-panel";
 import { Usage } from "./usage";
 
-export type View = "chat" | "documents" | "dates" | "people" | "activity" | "usage";
+export type View = "chat" | "documents" | "dates" | "people" | "activity" | "usage" | "brand";
 
 /** Lo que está abierto en el panel del costado. */
 export type Shown = Source | GeneratedFile;
@@ -296,6 +297,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         )}
         {view === "activity" && <Activity companyId={company.id} />}
         {view === "usage" && <Usage companyId={company.id} />}
+        {view === "brand" && <Brand companyId={company.id} />}
         {dragging && (
           <div className="pointer-events-none absolute inset-3 grid animate-appear place-items-center rounded-card border-2 border-dashed border-pen bg-page/90 text-lg font-semibold">
             Soltá los archivos para subirlos{folder ? ` a ${folder.name}` : ""}

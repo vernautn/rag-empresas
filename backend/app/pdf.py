@@ -1,6 +1,8 @@
 """Arma el PDF de un archivo generado, con los mismos datos de su vista previa."""
 
 import unicodedata
+from dataclasses import dataclass
+from functools import cache, partial
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -8,6 +10,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
@@ -19,108 +22,155 @@ from reportlab.platypus import (
     Spacer,
 )
 
-from app.files import HEADER_COLOR, ExcelPreview, SheetPreview, WordPreview
+from app.brand import INK, Brand, BrandData, color_over, text_color
+from app.files import (
+    HEADER_COLOR,
+    ExcelPreview,
+    FileFormat,
+    GeneratedFile,
+    SheetPreview,
+    WordPreview,
+)
 
 # Vienen con ReportLab y tienen los acentos y símbolos del español.
-FONT, BOLD = "Vera", "VeraBd"
-for name in (FONT, BOLD):
+for name in ("Vera", "VeraBd"):
     pdfmetrics.registerFont(TTFont(name, f"{name}.ttf"))
-_GLYPHS = pdfmetrics.getFont(FONT).face.charToGlyph
+# La común y la negrita. Vera es muy parecida a Verdana, y Helvetica a Arial.
+FONTS = {
+    "": ("Vera", "VeraBd"),
+    "verdana": ("Vera", "VeraBd"),
+    "arial": ("Helvetica", "Helvetica-Bold"),
+    "times": ("Times-Roman", "Times-Bold"),
+}
 
-INK = colors.HexColor("#0f2a1f")
 LINE = colors.HexColor("#c4d6cb")
 MARGIN = 45
 MAX_PORTRAIT_COLUMNS = 5
 # Lo que tiene que quedar libre para no dejar un subtítulo solo al pie de la página.
 ROOM_AFTER_HEADING = 90
-
-_BASE = ParagraphStyle("base", fontName=FONT, fontSize=9.5, leading=14, textColor=INK)
-_TITLE = ParagraphStyle(
-    "title", _BASE, fontName=BOLD, fontSize=18, leading=23, spaceAfter=12
-)
-_HEADING = ParagraphStyle(
-    "heading", _BASE, fontName=BOLD, fontSize=12.5, leading=17, spaceBefore=12, spaceAfter=5
-)
-_TEXT = ParagraphStyle("text", _BASE, spaceAfter=7)
-_BULLET = ParagraphStyle("bullet", _TEXT, leftIndent=14, bulletIndent=3, spaceAfter=4)
-_CAPTION = ParagraphStyle("caption", _BASE, fontName=BOLD, spaceBefore=4, spaceAfter=5)
+MAX_LOGO = 142, 45  # Lo mismo que en el Word.
+PADDING = 6  # El aire que deja ReportLab a cada lado del texto.
 
 
-def render_pdf(title: str, preview: ExcelPreview | WordPreview) -> bytes:
+class _Look:
+    """La letra y los colores."""
+
+    def __init__(self, data: BrandData) -> None:
+        self.font, self.bold = FONTS[data.font]
+        self.fill = data.color or f"#{HEADER_COLOR}"
+        self.on_fill = color_over(data.color) if data.color else INK
+        accent = {"fontName": self.bold}
+        if data.color:
+            accent["textColor"] = text_color(data.color)
+        base = ParagraphStyle("base", fontName=self.font, fontSize=9.5, leading=14, textColor=INK)
+        self.base = base
+        self.title = ParagraphStyle(
+            "title", base, fontSize=18, leading=23, spaceAfter=12, **accent
+        )
+        self.heading = ParagraphStyle(
+            "heading", base, fontSize=12.5, leading=17, spaceBefore=12, spaceAfter=5, **accent
+        )
+        self.text = ParagraphStyle("text", base, spaceAfter=7)
+        self.bullet = ParagraphStyle(
+            "bullet", self.text, leftIndent=14, bulletIndent=3, spaceAfter=4
+        )
+        self.caption = ParagraphStyle(
+            "caption", base, fontName=self.bold, spaceBefore=4, spaceAfter=5
+        )
+        self.small = ParagraphStyle("small", base, fontSize=7.5, leading=10)
+
+    def markup(self, text: str) -> str:
+        """ReportLab lee una especie de HTML: lo que venga de un documento va escapado."""
+        shown = "".join(_printable(character, self.font) for character in text)
+        return escape(shown).replace("\n", "<br/>")
+
+
+def render_file(file: GeneratedFile, format: FileFormat, brand: Brand | None = None) -> bytes:
+    if format == "pdf":
+        return render_pdf(file.content.title, file.preview(), brand)
+    return file.render(brand)
+
+
+def render_pdf(
+    title: str, preview: ExcelPreview | WordPreview, brand: Brand | None = None
+) -> bytes:
+    look = _Look(brand.data if brand else BrandData())
     if isinstance(preview, WordPreview):
         size, story = A4, _word_story
     else:
         columns = max((len(sheet.headers) for sheet in preview.sheets), default=0)
         size = landscape(A4) if columns > MAX_PORTRAIT_COLUMNS else A4
         story = _excel_story
+    header = _header(brand, look, size[0] - 2 * (MARGIN + PADDING)) if brand else None
     output = BytesIO()
     document = SimpleDocTemplate(
         output,
         pagesize=size,
         leftMargin=MARGIN,
         rightMargin=MARGIN,
-        topMargin=MARGIN,
+        topMargin=MARGIN + (header.height + 14 if header else 0),
         bottomMargin=MARGIN + 10,
         title=title,
         author="RAG Empresas",
         lang="es-AR",
     )
-    # El marco de la página tiene 6 puntos de aire de cada lado.
-    parts = [Paragraph(_markup(title), _TITLE), *story(preview, document.width - 12)]
-    document.build(parts, onFirstPage=_number_page, onLaterPages=_number_page)
+    parts = [Paragraph(look.markup(title), look.title), *story(preview, look, document.width - 2 * PADDING)]
+    decorate = partial(_decorate, look, brand, header)
+    document.build(parts, onFirstPage=decorate, onLaterPages=decorate)
     return output.getvalue()
 
 
-def _word_story(preview: WordPreview, width: float) -> list[Flowable]:
+def _word_story(preview: WordPreview, look: _Look, width: float) -> list[Flowable]:
     story: list[Flowable] = []
     for block in preview.blocks:
         references = ""
         if block.references:
             numbers = ", ".join(map(str, block.references))
             references = f' <font size="7">[{numbers}]</font>'
-        text = _markup(block.text)
+        text = look.markup(block.text)
         if block.type == "heading":
-            story += _heading(text)
+            story += _heading(text, look.heading)
         elif block.type == "bullet":
-            story.append(Paragraph(text + references, _BULLET, bulletText="•"))
+            story.append(Paragraph(text + references, look.bullet, bulletText="•"))
         elif block.type == "paragraph":
-            story.append(Paragraph(text + references, _TEXT))
+            story.append(Paragraph(text + references, look.text))
         else:
             if text or references:
-                story += _heading(text + references, _CAPTION)
+                story += _heading(text + references, look.caption)
             if block.table:
-                story += [_table(block.table, width), Spacer(1, 10)]
+                story += [_table(block.table, look, width), Spacer(1, 10)]
     if preview.sources:
-        story += _heading("Fuentes")
+        story += _heading("Fuentes", look.heading)
         story += [
-            Paragraph(f"[{number}] {_markup(label)}", _TEXT)
+            Paragraph(f"[{number}] {look.markup(label)}", look.text)
             for number, label in enumerate(preview.sources, start=1)
         ]
     return story
 
 
-def _excel_story(preview: ExcelPreview, width: float) -> list[Flowable]:
+def _excel_story(preview: ExcelPreview, look: _Look, width: float) -> list[Flowable]:
     story: list[Flowable] = []
     for sheet in preview.sheets:
         if len(preview.sheets) > 1:
-            story += _heading(_markup(sheet.name))
-        story += [_sheet_table(sheet, width), Spacer(1, 14)]
+            story += _heading(look.markup(sheet.name), look.heading)
+        story += [_sheet_table(sheet, look, width), Spacer(1, 14)]
     return story
 
 
-def _heading(text: str, style: ParagraphStyle = _HEADING) -> list[Flowable]:
+def _heading(text: str, style: ParagraphStyle) -> list[Flowable]:
     return [CondPageBreak(ROOM_AFTER_HEADING), Paragraph(text, style)]
 
 
-def _sheet_table(sheet: SheetPreview, width: float) -> LongTable:
+def _sheet_table(sheet: SheetPreview, look: _Look, width: float) -> LongTable:
     rows = [sheet.headers, *sheet.rows]
     if sheet.total:
         rows.append(sheet.total)
-    return _table(rows, width, sheet.numeric, has_total=sheet.total is not None)
+    return _table(rows, look, width, sheet.numeric, has_total=sheet.total is not None)
 
 
 def _table(
     rows: list[list[str]],
+    look: _Look,
     width: float,
     numeric: list[bool] | None = None,
     has_total: bool = False,
@@ -128,35 +178,34 @@ def _table(
     columns = max(map(len, rows))
     numeric = numeric or [False] * columns
     size = 8.5 if columns <= 6 else 7.5 if columns <= 9 else 6
-    normal = ParagraphStyle("cell", _BASE, fontSize=size, leading=size * 1.35)
-    bold = ParagraphStyle("bold", normal, fontName=BOLD)
-
-    def style(line: int, column: int) -> ParagraphStyle:
-        strong = line == 0 or (has_total and line == len(rows) - 1)
-        base = bold if strong else normal
-        return ParagraphStyle("number", base, alignment=TA_RIGHT) if numeric[column] else base
-
-    styles = {
-        (strong, column): style(0 if strong else 1, column)
-        for strong in (True, False)
-        for column in range(columns)
-    }
+    normal = ParagraphStyle("cell", look.base, fontSize=size, leading=size * 1.35)
+    bold = ParagraphStyle("bold", normal, fontName=look.bold)
+    head = ParagraphStyle("head", bold, textColor=look.on_fill)
+    # Uno por columna, para no crear uno por celda.
+    normals, bolds, heads = (
+        [
+            ParagraphStyle("number", style, alignment=TA_RIGHT) if is_number else style
+            for is_number in numeric
+        ]
+        for style in (normal, bold, head)
+    )
     cells = []
     for line, row in enumerate(rows):
-        strong = line == 0 or (has_total and line == len(rows) - 1)
+        last = has_total and line == len(rows) - 1
+        styles = heads if line == 0 else bolds if last else normals
         texts = row + [""] * (columns - len(row))
         cells.append(
-            [Paragraph(_markup(text), styles[strong, i]) for i, text in enumerate(texts)]
+            [Paragraph(look.markup(text), style) for text, style in zip(texts, styles, strict=True)]
         )
     table = LongTable(
         cells,
-        colWidths=_column_widths(rows, columns, width, size),
+        colWidths=_column_widths(rows, columns, width, look.bold, size),
         repeatRows=1,
         splitInRow=1,  # Una celda más alta que la hoja sigue en la siguiente.
     )
     table.setStyle(
         [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_COLOR}")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(look.fill)),
             ("LINEBELOW", (0, 0), (-1, -1), 0.5, LINE),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -169,12 +218,12 @@ def _table(
 
 
 def _column_widths(
-    rows: list[list[str]], columns: int, width: float, size: float
+    rows: list[list[str]], columns: int, width: float, font: str, size: float
 ) -> list[float]:
     """Reparte el ancho según lo que ocupa cada columna, sin cortar palabras si se puede."""
 
     def measure(text: str) -> float:
-        return pdfmetrics.stringWidth(text, BOLD, size)
+        return pdfmetrics.stringWidth(text, font, size)
 
     wanted, needed = [], []
     for column in range(columns):
@@ -192,22 +241,71 @@ def _column_widths(
     return [low + (high - low) * spare for low, high in zip(needed, wanted, strict=True)]
 
 
-def _markup(text: str) -> str:
-    """ReportLab lee una especie de HTML: lo que venga de un documento tiene que ir escapado."""
-    return escape("".join(map(_printable, text))).replace("\n", "<br/>")
-
-
-def _printable(character: str) -> str:
-    if character == "\n" or ord(character) in _GLYPHS:
+@cache
+def _printable(character: str, font: str) -> str:
+    if character == "\n" or _has(font, character):
         return character
     # Una letra o un símbolo que la fuente no tiene: el más parecido que sí tenga.
     simple = unicodedata.normalize("NFKD", character)
-    return "".join(c for c in simple if ord(c) in _GLYPHS) or "?"
+    return "".join(c for c in simple if _has(font, c)) or "?"
 
 
-def _number_page(canvas, document) -> None:
+def _has(font: str, character: str) -> bool:
+    if font == "Vera":
+        return ord(character) in pdfmetrics.getFont(font).face.charToGlyph
+    try:
+        return bool(character.encode("cp1252"))  # Las que ya trae cualquier lector de PDF.
+    except UnicodeEncodeError:
+        return False
+
+
+@dataclass(frozen=True)
+class _Header:
+    brand: Brand
+    lines: list[Paragraph]
+    logo_size: tuple[float, float]
+    text_width: float
+    height: float
+
+    def draw(self, canvas, left: float, right: float, top: float) -> None:
+        if self.brand.logo:
+            width, height = self.logo_size
+            logo = ImageReader(BytesIO(self.brand.logo))
+            canvas.drawImage(logo, left, top - height, width, height, mask="auto")
+        for line in self.lines:
+            top -= line.height
+            line.drawOn(canvas, right - self.text_width, top)
+
+
+def _header(brand: Brand, look: _Look, width: float) -> _Header | None:
+    if not brand.has_header:
+        return None
+    logo_size, style = (0, 0), look.small
+    if brand.logo:
+        logo_size = brand.logo_size(*MAX_LOGO)
+        width *= 0.6  # Lo demás es para el logo, que va a la izquierda.
+        style = ParagraphStyle("right", style, alignment=TA_RIGHT)
+    name = ParagraphStyle("name", style, fontName=look.bold, fontSize=10, leading=13)
+    lines = [Paragraph(look.markup(line), style) for line in brand.details]
+    if brand.data.legal_name:
+        lines.insert(0, Paragraph(look.markup(brand.data.legal_name), name))
+    text_height = sum(line.wrap(width, A4[1])[1] for line in lines)
+    return _Header(brand, lines, logo_size, width, max(logo_size[1], text_height))
+
+
+def _decorate(look: _Look, brand: Brand | None, header: _Header | None, canvas, document) -> None:
+    """Lo que va en todas las páginas."""
+    width, height = document.pagesize
+    left = MARGIN + PADDING if brand else MARGIN
+    right = width - left
     canvas.saveState()
-    canvas.setFont(FONT, 7.5)
+    if header:
+        header.draw(canvas, left, right, height - MARGIN + 10)
+    canvas.setFont(look.font, 7.5)
     canvas.setFillColor(INK)
-    canvas.drawRightString(document.pagesize[0] - MARGIN, MARGIN - 12, f"Página {document.page}")
+    canvas.drawRightString(right, MARGIN - 12, f"Página {document.page}")
+    if brand and brand.data.footer:
+        text = Paragraph(look.markup(brand.data.footer), look.small)
+        _, text_height = text.wrap(right - left - 70, MARGIN)
+        text.drawOn(canvas, left, MARGIN - 4 - text_height)
     canvas.restoreState()

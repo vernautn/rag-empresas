@@ -147,6 +147,23 @@ export type GeneratedFile = {
   formats: FileFormat[];
 };
 
+/** Lo que llevan los Word y los PDF de la empresa. Lo vacío sale como siempre. */
+export type BrandData = {
+  legal_name: string;
+  tax_number: string;
+  address: string;
+  phone: string;
+  email: string;
+  website: string;
+  footer: string;
+  /** "#rrggbb" */
+  color: string;
+  font: "" | "arial" | "times" | "verdana";
+};
+
+/** Con `file`, es uno nuevo sin guardar. Sin `url`, está guardado pero no se pudo traer. */
+export type BrandLogo = { url?: string; file?: File };
+
 export type SheetPreview = {
   name: string;
   headers: string[];
@@ -466,13 +483,48 @@ export const getFilePreview = ({ path }: GeneratedFile) =>
   request<FilePreview>(`${path}/preview`);
 
 export async function downloadFile({ name, path }: GeneratedFile, format: FileFormat) {
-  const url = URL.createObjectURL(await (await send(`${path}?format=${format}`)).blob());
+  await saveAs(await send(`${path}?format=${format}`), name.replace(/\w+$/, format));
+}
+
+async function saveAs(response: Response, name: string) {
+  const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = name.replace(/\w+$/, format);
+  link.download = name;
   link.click();
   // El navegador necesita la dirección hasta que empieza la descarga.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export const getBrand = (companyId: string) =>
+  request<BrandData & { has_logo: boolean }>(`/companies/${companyId}/brand`);
+
+export async function getLogo(companyId: string): Promise<BrandLogo> {
+  const response = await send(`/companies/${companyId}/brand/logo`);
+  return { url: URL.createObjectURL(await response.blob()) };
+}
+
+/** Sin `logo`, se quita el que haya. */
+export const saveBrand = (companyId: string, data: BrandData, logo?: BrandLogo) =>
+  request<null>(`/companies/${companyId}/brand`, { method: "PUT", body: brandForm(data, logo) });
+
+/** Un archivo de ejemplo con lo que hay en la pantalla, sin guardarlo. */
+export async function downloadSample(
+  companyId: string,
+  data: BrandData,
+  logo: BrandLogo | undefined,
+  format: "docx" | "pdf",
+) {
+  const path = `/companies/${companyId}/brand/sample?format=${format}`;
+  await saveAs(await send(path, { method: "POST", body: brandForm(data, logo) }), `Ejemplo.${format}`);
+}
+
+function brandForm(data: BrandData, logo?: BrandLogo) {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(data)) body.append(name, value);
+  if (logo?.file) body.append("logo", logo.file);
+  if (!logo) body.append("remove_logo", "true");
+  return body;
 }
 
 export const deleteConversation = (companyId: string, id: string) =>

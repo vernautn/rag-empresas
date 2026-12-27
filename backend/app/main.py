@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.activity import router as activity_router
 from app.companies import router as companies_router
+from app.company_brand import router as brand_router
 from app.config import app_env, get_settings
 from app.conversations import router as conversations_router
 from app.dates import router as dates_router
@@ -46,6 +47,7 @@ app.include_router(companies_router)
 app.include_router(conversations_router)
 app.include_router(documents_router)
 app.include_router(dates_router)
+app.include_router(brand_router)
 app.include_router(folders_router)
 app.include_router(people_router)
 app.include_router(questions_router)

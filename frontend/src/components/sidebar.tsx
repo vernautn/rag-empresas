@@ -112,6 +112,15 @@ export function Sidebar(props: Props) {
               <Icon name="usage" />
               Uso
             </button>
+            <button
+              type="button"
+              aria-current={view === "brand" ? "page" : undefined}
+              onClick={() => props.onOpenView("brand")}
+              className={ITEM}
+            >
+              <Icon name="image" />
+              Imagen de la empresa
+            </button>
           </>
         )}
       </nav>

@@ -364,25 +364,25 @@ Punta a punta:
 
 ## 7. Word y PDF con la imagen de la empresa
 
-- [ ] **T7.1 Configuración**
+- [x] **T7.1 Configuración**
   1. Solo administradores: logo, nombre legal, CUIT, dirección, teléfono, correo, web, color principal, tipo de letra (de una lista corta) y pie de página. Todo opcional.
   2. **Logo:** PNG, JPG o WEBP de hasta 2 MB, comprobado por contenido. Se abre en el proceso aislado, se vuelve a crear como imagen nueva y se guarda en un lugar privado. **SVG no**, porque puede traer código.
   3. Su ruta acepta hasta 2 MB. Las demás siguen con el límite actual.
   4. Los datos se escriben como texto: ni HTML, ni fórmulas, ni códigos de Word.
-- [ ] **T7.2 Word y PDF**
+- [x] **T7.2 Word y PDF**
   1. Logo y datos en el encabezado, color en títulos y tablas, pie y número de página. Los dos formatos coinciden.
   2. El texto se lee bien aunque el color elegido sea muy claro.
   3. Un logo muy ancho, muy alto o transparente no se deforma ni tapa el texto. Las tablas largas no pisan el encabezado.
-  4. **Sin configurar nada, los archivos salen igual que hoy.**
+  4. **Sin configurar nada, los archivos salen igual que hoy.** Comprobado: el mismo contenido da archivos idénticos, byte por byte.
   5. Un archivo ya armado usa la imagen actual al volver a bajarlo.
   6. Si el logo no se puede leer, el archivo se arma igual, sin logo.
-- [ ] **T7.3 Pantalla** con vista previa y "Descargar un ejemplo", antes de guardar.
+- [x] **T7.3 Pantalla** con vista previa y "Descargar un ejemplo", antes de guardar.
 
 El Excel no cambia: no estaba en el pedido.
 
 Punta a punta:
 
-- **E2E-7a** Cargar logo y datos, pedir un Word y un PDF en el chat, abrirlos y encontrar todo. Se revisan además como imagen, página por página.
+- **E2E-7a** Cargar logo y datos, pedir un Word y un PDF en el chat, abrirlos y encontrar todo. Se revisan además como imagen, página por página. (Los PDF se miraron página por página. Los Word se revisaron por dentro, porque en esta computadora no hay con qué abrirlos: falta mirarlos.)
 - **E2E-7b** Subir un SVG, un archivo renombrado a `.png` y uno de 5 MB: rechazados, con el motivo.
 - **E2E-7c** Un miembro intenta cambiar la imagen por la API: 403. La empresa B pide el logo de A: 404.
 
@@ -454,4 +454,4 @@ Punta a punta:
 
 ## Fuera de este plan
 
-Correos de aviso, publicar en internet, cobrar suscripciones, segundo paso al ingresar, fechas agregadas a mano, detectar fechas en documentos ya subidos, guardar el historial de versiones de un documento y poner la imagen de la empresa en los Excel.
+Correos de aviso, publicar en internet, cobrar suscripciones, segundo paso al ingresar, fechas agregadas a mano, buscar solo los vencimientos de los documentos que ya estaban subidos (hay un botón en cada uno), guardar el historial de versiones de un documento y poner la imagen de la empresa en los Excel.

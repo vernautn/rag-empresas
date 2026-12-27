@@ -226,6 +226,7 @@ class FakeSupabase:
             "ai_usage": [],
             "document_dates": [],
             "seen_dates": [],
+            "company_brand": [],
         }
         self.quotas = {"questions": 500, "files": 50, "documents": 200, "readings": 30}
         self.used = dict.fromkeys(self.quotas, 0)
@@ -441,6 +442,15 @@ class FakeSupabase:
             self.tables["files_to_delete"].append({"storage_path": old["storage_path"]})
         new.update(changes)
         return True
+
+    def _rpc_save_brand(
+        self, company_id: str, data: dict, keep_logo: bool, logo_path: str | None
+    ) -> None:
+        old = next((b["logo_path"] for b in self.tables["company_brand"]), None)
+        if old and not keep_logo:
+            self.tables["files_to_delete"].append({"storage_path": old})
+        path = old if keep_logo else logo_path
+        self.tables["company_brand"] = [data | {"company_id": company_id, "logo_path": path}]
 
     def _rpc_discard_replacement(self, company_id: str, document_id: str) -> bool:
         for d in self.tables["documents"]:

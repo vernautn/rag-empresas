@@ -106,6 +106,10 @@ API en http://localhost:8000.
 | `GET /companies/{company_id}/activity` | Muestra quién hizo qué, del más nuevo al más viejo y por páginas; se puede filtrar por persona y por tipo (administradores) |
 | `GET /companies/{company_id}/activity/summary` | Dice desde cuándo hay registro y quiénes aparecen (administradores) |
 | `GET /companies/{company_id}/usage` | Muestra lo usado en el mes y los límites (administradores) |
+| `GET /companies/{company_id}/brand` | Muestra los datos, el color y la letra que llevan los Word y los PDF de la empresa (administradores) |
+| `PUT /companies/{company_id}/brand` | Los guarda, con el logo si viene uno (administradores) |
+| `GET /companies/{company_id}/brand/logo` | Descarga el logo guardado (administradores) |
+| `POST /companies/{company_id}/brand/sample` | Arma un Word o un PDF de ejemplo con esos datos, sin guardarlos (administradores) |
 | `GET /invitations` | Lista las invitaciones que recibió el usuario |
 | `POST /invitations/{invitation_id}/accept` | Acepta una invitación y suma al usuario como miembro |
 | `DELETE /invitations/{invitation_id}` | Rechaza una invitación |
@@ -122,13 +126,15 @@ Al comparar, el programa busca primero las frases que están en un solo document
 
 Al terminar de leer un documento, la IA propone los vencimientos que encuentra. Se guardan solo los que tienen una frase que está tal cual en el documento y de la que sale esa fecha: si hay que calcularla, la cuenta la hace el programa. Avisan recién cuando una persona los confirma, y dentro de la app: no se mandan correos. Los días se cuentan en hora de Argentina. `python -m scripts.measure_dates` mide con la IA verdadera cuántos encuentra.
 
+Los Word y los PDF llevan la imagen de la empresa del momento en que se bajan, también los que ya estaban armados. Sin nada configurado, salen como siempre; el Excel no cambia. Si el color elegido es muy claro, los títulos salen más oscuros para que se lean.
+
 El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al volver a prender los documentos sin terminar quedan como "No se pudo leer", se devuelve su cupo y hay que volver a subirlos. Si en ese momento la base no responde, la API prende igual, lo anota en el registro y lo resuelve en el próximo arranque.
 
 ### Seguridad
 
 - **Datos:** solo el backend lee y escribe en la base; con la clave pública de la web no se accede a ninguna tabla. Cada ruta revisa la sesión, la empresa y las carpetas.
 - **Registro de actividad:** cada cambio y su anotación los hace una misma función de la base. La clave del backend solo puede leer el registro, y no puede hacer esos cambios por otro lado.
-- **Archivos subidos:** se abren en un proceso aparte, con tope de memoria (1 GB) y de tiempo (90 segundos), porque un archivo chico puede estar armado para agotar el servidor. Ver `app/sandbox.py`.
+- **Archivos subidos:** se abren en un proceso aparte, con tope de memoria (1 GB) y de tiempo (90 segundos), porque un archivo chico puede estar armado para agotar el servidor. Ver `app/sandbox.py`. Del logo de la empresa se guarda una imagen nueva, y no el archivo que subieron; no se aceptan SVG, que pueden traer código.
 - **Pedidos:** hay un tamaño máximo, y cada persona puede tener hasta 4 pedidos lentos a la vez. Ver `app/limits.py`.
 - **Contraseñas:** al menos 8 caracteres, con letras y números. Lo piden la web y Supabase; lo de Supabase se configura en su panel (Authentication > Sign In / Providers > Email), no en este repositorio.
 - **Límites de uso:** lo que falla por culpa del pedido cuenta igual, para que repetirlo no permita usar la IA sin límite.
