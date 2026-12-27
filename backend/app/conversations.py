@@ -1,13 +1,15 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Response
 from pydantic import BaseModel, StringConstraints
-from supabase import Client
+from supabase import Client, PostgrestAPIError
 
 from app.auth import Membership, MembershipDep, SupabaseDep
+from app.db import FOREIGN_KEY_VIOLATION
+from app.documents import current_documents
 from app.files import (
     DOWNLOADS,
     MEDIA_TYPES,
@@ -71,6 +73,23 @@ class Exchange(BaseModel):
     file: FileLink | None
     hidden: bool = False  # Usó documentos que esa persona ya no ve: va solo la pregunta.
     outdated: list[str] = []  # Los documentos que usó y después se reemplazaron.
+
+
+class OfferedDocument(BaseModel):
+    document_id: UUID
+    filename: str
+
+
+class Offer(BaseModel):
+    """Los documentos que pueden ser, cuando se pide resumir o comparar sin decir cuáles."""
+
+    task: Literal["summary", "comparison"]
+    documents: list[OfferedDocument]
+
+
+class SavedExchange(Exchange):
+    conversation_id: UUID
+    offer: Offer | None = None  # Solo al responder: no se guarda.
 
 
 HIDDEN = {"answer": "", "sources": [], "file": None, "hidden": True, "outdated": []}
@@ -262,3 +281,75 @@ def require_conversation(
     )
     if not found:
         raise HTTPException(404, "Chat no encontrado")
+
+
+def save_exchange(
+    supabase: Client,
+    membership: Membership,
+    conversation_id: UUID | None,
+    question: str,
+    answer: str,
+    sources: list[dict],
+    used: set[str],
+    document_ids: list[str] | None,
+    file: GeneratedFile | None = None,
+    offer: Offer | None = None,
+) -> dict | None:
+    """Guarda lo que se respondió y lo devuelve como se muestra. None si el chat ya no existe.
+
+    `used` son todos los documentos de donde salió, y `document_ids`, los elegidos para el chat.
+    """
+    answer = answer.replace("\x00", "")
+    saved = (
+        supabase.rpc(
+            "save_exchange",
+            {
+                "p_company_id": membership.company_id,
+                "p_user_id": membership.user_id,
+                "p_conversation_id": conversation_id and str(conversation_id),
+                "p_question": question,
+                "p_answer": answer,
+                "p_chunk_ids": [source["chunk_id"] for source in sources],
+                "p_document_ids": sorted(used),
+            },
+        )
+        .execute()
+        .data
+    )
+    if not saved:
+        return None
+    exchange_id, new_id = saved[0]["exchange_id"], saved[0]["conversation_id"]
+    if document_ids or conversation_id:
+        # Al volver a abrir el chat, sigue con los mismos documentos.
+        document_ids = current_documents(supabase, membership, document_ids)
+        supabase.table("conversations").update({"document_ids": document_ids}).eq(
+            "id", new_id
+        ).execute()
+    if file:
+        try:
+            supabase.table("exchange_files").insert(
+                {
+                    "exchange_id": exchange_id,
+                    "name": file.filename,
+                    "content": file.model_dump(mode="json"),
+                }
+            ).execute()
+        except PostgrestAPIError as error:
+            if error.code == FOREIGN_KEY_VIOLATION:  # Se borró el chat, y con él la respuesta.
+                return None
+            raise
+    exchange = {
+        "id": exchange_id,
+        "conversation_id": new_id,
+        "question": question,
+        "answer": answer,
+        "sources": sources,
+        "file": file and file_link(membership, new_id, exchange_id, file.filename),
+        "offer": offer,
+    }
+    # Armar un archivo o leer un documento entero puede tardar dos minutos: en ese tiempo pudo
+    # perder el acceso, o pudieron reemplazar algo de lo que usó.
+    state = exchange_states(supabase, membership, [exchange_id]).get(exchange_id)
+    if state is None:
+        return None
+    return exchange | (HIDDEN if state.hidden else {"outdated": state.outdated})

@@ -6,6 +6,7 @@ import { errorMessage, getUsage, type Usage as UsageData } from "@/lib/api";
 const NAMES = {
   questions: "Preguntas",
   files: "Archivos armados",
+  readings: "Documentos leídos enteros",
   documents: "Documentos subidos",
 };
 

@@ -42,7 +42,11 @@ export type Folder = FolderData & { id: string };
 export type Usage = {
   plan: string;
   renews_on: string;
-  limits: { kind: "questions" | "files" | "documents"; used: number; quota: number }[];
+  limits: {
+    kind: "questions" | "files" | "documents" | "readings";
+    used: number;
+    quota: number;
+  }[];
 };
 
 export type ActivityAction =
@@ -154,6 +158,24 @@ export type FoundConversation = SavedConversation & {
 
 export type SavedExchange = Answer & { id: number; question: string };
 
+/** Cuando se pide resumir o comparar sin decir qué: los documentos que pueden ser. */
+export type Offer = {
+  task: "summary" | "comparison";
+  documents: { document_id: string; filename: string }[];
+};
+
+export type NewExchange = SavedExchange & { conversation_id: string; offer: Offer | null };
+
+/** Un documento para leer entero, o solo esas páginas. */
+export type ReadingChoice = { document_id: string; first_page?: number; last_page?: number };
+
+export type LongReading = {
+  /** Cuántas páginas entran, entre todos. */
+  readable: number;
+  /** Sin `pages`, no se puede elegir una parte. */
+  documents: { document_id: string; filename: string; pages: number | null }[];
+};
+
 /** "pág. 3", o "diapositiva 3" en un PowerPoint. */
 export const pageLabel = ({ filename, page_number }: Source) =>
   page_number === null
@@ -168,6 +190,16 @@ export class DuplicateError extends ApiError {
   constructor(
     message: string,
     readonly duplicate: Duplicate,
+  ) {
+    super(message);
+  }
+}
+
+/** No se leyó nada ni se descontó: falta elegir qué páginas. */
+export class TooLongError extends ApiError {
+  constructor(
+    message: string,
+    readonly reading: LongReading,
   ) {
     super(message);
   }
@@ -198,6 +230,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     if (response.status === 403 || response.status === 404) checkAccess();
     const body = await response.json().catch(() => null);
     if (body?.duplicate) throw new DuplicateError(body.detail, body.duplicate);
+    if (body?.too_long) throw new TooLongError(body.detail, body.too_long);
     // FastAPI manda `detail` como lista en los errores de validación.
     throw new ApiError(
       typeof body?.detail === "string"
@@ -285,31 +318,46 @@ export function listActivity(
   );
 }
 
-type AnswerEvent =
-  | { text: string }
-  | { exchange: SavedExchange & { conversation_id: string } }
-  | { error: string };
+type AnswerEvent = { text: string } | { exchange: NewExchange } | { error: string };
 
 const CUT =
   "Se cortó la conexión. Si la respuesta llegó a terminarse, la vas a ver al recargar la página.";
 
-/**
- * `onText` recibe cada pedazo de la respuesta a medida que la IA lo escribe. Sin `documentIds`,
- * responde con todos los documentos.
- */
-export async function askQuestion(
+/** Recibe cada pedazo de la respuesta a medida que la IA lo escribe. */
+export type OnText = (text: string) => void;
+
+/** Sin `documentIds`, responde con todos los documentos. */
+export const askQuestion = (
   companyId: string,
   question: string,
-  onText: (text: string) => void,
+  onText: OnText,
   conversationId?: string,
   documentIds?: string[],
-) {
-  const body = {
+) =>
+  streamAnswer(`/companies/${companyId}/questions/stream`, onText, {
     question,
     conversation_id: conversationId,
     document_ids: documentIds?.length ? documentIds : null,
-  };
-  const response = await send(`/companies/${companyId}/questions/stream`, sendJson("POST", body));
+  });
+
+/** Con un documento lo resume, y con dos los compara. */
+export const readDocuments = (
+  companyId: string,
+  documents: ReadingChoice[],
+  onText: OnText,
+  conversationId?: string,
+) =>
+  streamAnswer(`/companies/${companyId}/readings/stream`, onText, {
+    documents,
+    conversation_id: conversationId,
+  });
+
+/** Cuántos documentos enteros puede leer todavía la empresa este mes. */
+export const getReadingsLeft = (companyId: string) =>
+  request<{ left: number; quota: number }>(`/companies/${companyId}/readings`);
+
+async function streamAnswer(path: string, onText: OnText, body: unknown): Promise<NewExchange> {
+  const response = await send(path, sendJson("POST", body));
   for await (const line of readLines(response)) {
     const event = JSON.parse(line) as AnswerEvent;
     if ("exchange" in event) return event.exchange;

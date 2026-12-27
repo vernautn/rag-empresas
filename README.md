@@ -84,6 +84,8 @@ API en http://localhost:8000.
 | `DELETE /companies/{company_id}/folders/{folder_id}` | Borra una carpeta vacía (administradores) |
 | `POST /companies/{company_id}/questions` | Responde con los documentos que el usuario puede ver y guarda el intercambio; con `conversation_id`, sigue ese chat, y con `document_ids`, usa solo esos documentos |
 | `POST /companies/{company_id}/questions/stream` | Lo mismo, con el texto a medida que la IA lo escribe: un JSON por renglón, y en el último lo que se guardó o el error. Si se corta la conexión, igual se termina, se guarda y cuenta |
+| `POST /companies/{company_id}/readings/stream` | Lee documentos enteros: con uno lo resume, y con dos los compara. Responde en vivo y lo guarda en el chat, como una pregunta. Si es demasiado largo responde 413 sin descontar, y se puede pedir de nuevo con `first_page` y `last_page` |
+| `GET /companies/{company_id}/readings` | Dice cuántos documentos enteros le quedan a la empresa este mes |
 | `GET /companies/{company_id}/conversations` | Lista los últimos 100 chats del usuario; nadie más los ve en la app |
 | `POST /companies/{company_id}/conversations/search` | Busca un texto en los nombres, preguntas y respuestas de todos los chats del usuario, sin distinguir mayúsculas ni tildes |
 | `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat; si usó algo de una carpeta que ya no puede ver, de esa respuesta va solo la pregunta; `outdated` nombra los documentos que después se reemplazaron |
@@ -109,7 +111,9 @@ Las invitaciones no envían correos: la persona la ve al ingresar con ese mismo 
 
 Salvo las dos primeras, todas requieren `Authorization: Bearer <token de Supabase>`. Las que llevan `company_id`, además, que el usuario sea miembro de esa empresa.
 
-Cada empresa tiene un plan con límites por mes de preguntas, archivos armados y documentos subidos. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429.
+Cada empresa tiene un plan con límites por mes de preguntas, archivos armados, documentos subidos y documentos leídos enteros. Los planes están en la tabla `plans`, y el de cada empresa, en `companies.plan_id`: se cambian desde Supabase. Al llegar a un límite, la API responde 429. Para ajustarlos con números reales, `ai_usage` anota cuántos tokens usó la IA en cada cosa, sin quién fue ni qué preguntó.
+
+Al comparar, el programa busca primero las frases que están en un solo documento y se las pasa a la IA para que las explique. Lo que ella no explica se muestra igual, y una cita que no está en el documento no se muestra. Para medir cuánto encuentra con la IA de verdad, desde `backend/`: `python -m scripts.measure_readings`. Usa documentos inventados y la clave de prueba.
 
 El procesamiento corre dentro del servidor: si se reinicia a mitad de camino, al volver a prender los documentos sin terminar quedan como "No se pudo leer", se devuelve su cupo y hay que volver a subirlos. Si en ese momento la base no responde, la API prende igual, lo anota en el registro y lo resuelve en el próximo arranque.
 

@@ -5,13 +5,14 @@ import httpx
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from google.genai import errors
+from google.genai import errors, types
 from pydantic import SecretStr
 
-from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, Answer, GeminiAI, get_ai
+from app.ai import EMBEDDING_BATCH, EMBEDDING_DIMENSIONS, AIError, Answer, GeminiAI, counting_tokens, get_ai
 from app.config import NO_GEMINI_KEY
 from app.main import app
 from tests.conftest import AUTH_A, COMPANY_A
+from tests.helpers import make_response
 
 
 def make_ai(**methods) -> GeminiAI:
@@ -98,7 +99,7 @@ def test_without_a_test_key_it_says_which_one_and_where(
 
 @pytest.mark.parametrize("text", [None, "", "no es json"])
 def test_rejects_invalid_answers(text: str | None) -> None:
-    ai = make_ai(generate_content=lambda **_: SimpleNamespace(text=text))
+    ai = make_ai(generate_content=lambda **_: make_response(text))
     with pytest.raises(AIError):
         ai.answer("hola", [])
 
@@ -108,16 +109,16 @@ def test_rejects_invalid_answers(text: str | None) -> None:
     [('{"question": "¿Abre hoy?"}', "¿Abre hoy?"), ('{"question": " "}', "¿Y hoy?")],
 )
 def test_completes_question_or_keeps_the_original(text: str, expected: str) -> None:
-    ai = make_ai(generate_content=lambda **_: SimpleNamespace(text=text))
+    ai = make_ai(generate_content=lambda **_: make_response(text))
     history = [{"question": "¿Cuándo abre?", "answer": "A las 8"}]
     assert ai.complete_question("¿Y hoy?", history) == expected
 
 
 def test_transcribe_returns_text_and_rejects_truncated_output() -> None:
-    ok = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Hola"}'))
+    ok = make_ai(generate_content=lambda **_: make_response('{"text": "Hola"}'))
     assert ok.transcribe(b"imagen", "image/jpeg") == "Hola"
 
-    cut = make_ai(generate_content=lambda **_: SimpleNamespace(text='{"text": "Ho'))
+    cut = make_ai(generate_content=lambda **_: make_response('{"text": "Ho'))
     with pytest.raises(AIError):
         cut.transcribe(b"imagen", "image/jpeg")
 
@@ -127,13 +128,13 @@ def writing(*parts: str | Exception) -> GeminiAI:
         for part in parts:
             if isinstance(part, Exception):
                 raise part
-            yield SimpleNamespace(text=part)
+            yield make_response(part)
 
     return make_ai(generate_content_stream=generate_content_stream)
 
 
 def test_passes_the_text_as_the_ai_writes_it() -> None:
-    whole = Answer(answer='Sale "$100"\n¡Listo! 😀 \\', sources=[1], file_format="none")
+    whole = Answer(answer='Sale "$100"\n¡Listo! 😀 \\', sources=[1], wants="answer")
     # Escapado: así las tildes y los emojis también pueden llegar partidos.
     raw = json.dumps(whole.model_dump(), ensure_ascii=True)
     for size in (1, 2, 7, len(raw)):
@@ -146,12 +147,12 @@ def test_passes_the_text_as_the_ai_writes_it() -> None:
 
 def test_does_not_show_what_it_says_before_a_file() -> None:
     shown = []
-    raw = '{"file_format": "xlsx", "answer": "Ahora lo armo", "sources": []}'
-    assert writing(raw[:50], raw[50:]).answer("¿?", [], shown.append).file_format == "xlsx"
+    raw = '{"wants": "xlsx", "answer": "Ahora lo armo", "sources": []}'
+    assert writing(raw[:50], raw[50:]).answer("¿?", [], shown.append).wants == "xlsx"
     assert shown == []
 
 
-START = '{"file_format": "none", "answer": "Sale'
+START = '{"wants": "answer", "answer": "Sale'
 
 
 @pytest.mark.parametrize(
@@ -170,3 +171,67 @@ def test_an_answer_cut_halfway_is_an_error(
     with pytest.raises(AIError) as caught:
         writing(*parts).answer("¿?", [], shown.append)
     assert (caught.value.counts, shown) == (counts, expected)
+
+
+SUMMARY = {"points": [{"text": f"Punto {n}", "fragment": n} for n in (1, 2, 3)]}
+
+
+def test_each_point_arrives_as_soon_as_it_is_written() -> None:
+    raw = json.dumps(SUMMARY)
+    seen = []
+    arrived = []
+
+    def generate_content_stream(**_kwargs):
+        for letter in raw:
+            seen.append(letter)
+            yield make_response(letter)
+
+    for point in make_ai(generate_content_stream=generate_content_stream).summarize([]):
+        arrived.append((point.text, len(seen)))
+    assert [text for text, _ in arrived] == ["Punto 1", "Punto 2", "Punto 3"]
+    # Cada uno, apenas empieza el siguiente. El último, al terminar.
+    assert arrived[0][1] < raw.index("Punto 2") and arrived[1][1] < raw.index("Punto 3")
+
+
+def test_a_comparison_says_first_what_they_are() -> None:
+    change = {"kind": "added", "text": "X", "first_quote": "", "second_quote": "Y"}
+    raw = json.dumps({"related": True, "overview": "Dos contratos", "changes": [change, change]})
+    for size in (1, 9, len(raw)):
+        parts = [raw[i : i + size] for i in range(0, len(raw), size)]
+        overview, *changes = writing(*parts).compare([], [], [], [])
+        assert (overview.related, overview.overview) == (True, "Dos contratos")
+        assert [c.model_dump() for c in changes] == [change, change]
+
+
+def test_a_reading_cut_by_its_length_is_an_error() -> None:
+    whole = json.dumps(SUMMARY)
+    cut = [SimpleNamespace(finish_reason=types.FinishReason.MAX_TOKENS)]
+    for raw in (whole[:60], whole):  # Aunque lo que llegó se entienda.
+        ai = make_ai(generate_content_stream=lambda **_: [make_response(raw, candidates=cut)])
+        with pytest.raises(AIError, match="demasiado larga") as caught:
+            list(ai.summarize([]))
+        assert caught.value.counts
+
+
+def test_counts_the_tokens_of_everything_inside() -> None:
+    def used(prompt: int, answer: int, thoughts: int | None = None) -> SimpleNamespace:
+        return SimpleNamespace(
+            prompt_token_count=prompt, candidates_token_count=answer, thoughts_token_count=thoughts
+        )
+
+    raw = json.dumps({"wants": "answer", "answer": "Hola", "sources": []})
+    ai = make_ai(
+        generate_content=lambda **_: make_response(raw, usage_metadata=used(10, 2, 3)),
+        # Cada pedazo trae el total hasta ahí.
+        generate_content_stream=lambda **_: [
+            make_response(raw[:9], usage_metadata=used(100, 1)),
+            make_response(raw[9:], usage_metadata=used(100, 7)),
+        ],
+    )
+    ai.answer("¿?", [])  # Afuera no se cuenta.
+    with counting_tokens() as outside:
+        ai.answer("¿?", [])
+        with counting_tokens() as inside:
+            ai.answer("¿?", [], lambda _: None)
+    assert (outside.input, outside.output) == (10, 5)
+    assert (inside.input, inside.output) == (100, 7)

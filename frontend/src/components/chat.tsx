@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Folder, GeneratedFile, Source } from "@/lib/api";
+import type { Folder, GeneratedFile, ReadingChoice, Source } from "@/lib/api";
 import { type Conversation, isAnswering } from "@/lib/use-conversations";
 import type { DocumentsState } from "@/lib/use-documents";
 import { Composer } from "./composer";
@@ -9,6 +9,7 @@ import { Exchange } from "./exchange";
 import type { Shown } from "./workspace";
 
 type Props = {
+  companyId: string;
   conversation?: Conversation;
   store: DocumentsState;
   folders: Folder[];
@@ -18,12 +19,13 @@ type Props = {
   onFiles: (files: File[]) => void;
   onScope: (ids: string[]) => void;
   onAsk: (question: string) => void;
+  onRead: (reading: ReadingChoice[]) => void;
   onRetryLoad: () => void;
   onShow: (item: Source | GeneratedFile) => void;
 };
 
 export function Chat(props: Props) {
-  const { conversation, shown: item, onAsk, onRetryLoad, onShow, ...rest } = props;
+  const { conversation, shown: item, onAsk, onRead, onRetryLoad, onShow, ...rest } = props;
   const exchanges = conversation?.exchanges ?? [];
   const busy = conversation ? isAnswering(conversation) : false;
   const latest = useRef<HTMLElement>(null);
@@ -37,7 +39,7 @@ export function Chat(props: Props) {
     latest.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "instant" });
   }, [exchanges.length]);
 
-  const composer = <Composer {...rest} busy={busy} onAsk={onAsk} />;
+  const composer = <Composer {...rest} busy={busy} onAsk={onAsk} onRead={onRead} />;
 
   if (conversation && !conversation.exchanges) {
     return (
@@ -67,7 +69,7 @@ export function Chat(props: Props) {
           <p className="mt-5 animate-appear text-center text-balance text-ink/80">
             {rest.store.documents?.length === 0
               ? "Todavía no hay documentos. Subí el primero con el botón + o arrastralo hasta acá."
-              : "Las respuestas salen de los documentos de la empresa. También podés pedir un Word, un Excel o un PDF."}
+              : "Las respuestas salen de los documentos de la empresa. También podés pedir un resumen, comparar dos o armar un archivo."}
           </p>
         </div>
       </div>
@@ -90,6 +92,7 @@ export function Chat(props: Props) {
                 busy={busy}
                 shown={item}
                 onAsk={onAsk}
+                onRead={onRead}
                 onShow={onShow}
               />
             );

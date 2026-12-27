@@ -1,12 +1,13 @@
 "use client";
 
 import { type Ref, useEffect, useState } from "react";
-import { type GeneratedFile, pageLabel, type Source } from "@/lib/api";
+import { type GeneratedFile, pageLabel, type ReadingChoice, type Source } from "@/lib/api";
 import type { Exchange as ExchangeData } from "@/lib/use-conversations";
 import { FileCard } from "./file-card";
 import { HIDDEN_NOTICE } from "./hidden-panel";
 import { Icon } from "./icons";
 import { OutdatedNotice } from "./outdated-notice";
+import { OfferedDocuments, PageRanges } from "./reading-choices";
 import type { Shown } from "./workspace";
 
 /** Después de esto, avisa que armar un archivo lleva más tiempo. */
@@ -19,12 +20,13 @@ type Props = {
   busy: boolean;
   shown?: Shown;
   onAsk: (question: string) => void;
+  onRead: (reading: ReadingChoice[]) => void;
   onShow: (item: Source | GeneratedFile) => void;
 };
 
 export function Exchange(props: Props) {
-  const { exchange, ref, isLatest, busy, shown, onAsk, onShow } = props;
-  const { question, partial, answer, error } = exchange;
+  const { exchange, ref, isLatest, busy, shown, onAsk, onRead, onShow } = props;
+  const { question, partial, answer, error, reading, tooLong, offer } = exchange;
   // Solo se anima lo que pasa a la vista, no un chat guardado que se vuelve a abrir.
   const [live] = useState(!answer && !error);
   const text = answer ? answer.answer : partial;
@@ -66,7 +68,12 @@ export function Exchange(props: Props) {
               : text}
           </p>
         )}
-        {writing && (text ? <p className="sr-only">Escribiendo la respuesta…</p> : <Waiting />)}
+        {writing &&
+          (text ? (
+            <p className="sr-only">Escribiendo la respuesta…</p>
+          ) : (
+            <Waiting reading={Boolean(reading)} />
+          ))}
         {answer && !answer.hidden && (
           <>
             {answer.file && (
@@ -102,25 +109,29 @@ export function Exchange(props: Props) {
             )}
           </>
         )}
+        {offer && !answer?.hidden && <OfferedDocuments offer={offer} busy={busy} onRead={onRead} />}
         {error && (
           <div role="alert" className={`${text ? "mt-3" : ""} ${live ? "animate-rise" : ""}`}>
             <p className="text-fault">{error}</p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onAsk(question)}
-              className="link mt-2 disabled:text-faded"
-            >
-              Preguntar de nuevo
-            </button>
+            {!tooLong && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => (reading ? onRead(reading) : onAsk(question))}
+                className="link mt-2 disabled:text-faded"
+              >
+                {reading ? "Probar de nuevo" : "Preguntar de nuevo"}
+              </button>
+            )}
           </div>
         )}
+        {tooLong && <PageRanges reading={tooLong} busy={busy} onRead={onRead} />}
       </div>
     </article>
   );
 }
 
-function Waiting() {
+function Waiting({ reading }: { reading: boolean }) {
   const [long, setLong] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLong(true), LONG_WAIT_MS);
@@ -129,8 +140,10 @@ function Waiting() {
   return (
     <p className="shimmer w-fit">
       {long
-        ? "Sigo trabajando. Si pediste un archivo, puede tardar un par de minutos…"
-        : "Buscando en los documentos…"}
+        ? "Sigo trabajando. Leer documentos enteros puede tardar un par de minutos…"
+        : reading
+          ? "Leyendo todo el texto…"
+          : "Buscando en los documentos…"}
     </p>
   );
 }

@@ -62,6 +62,11 @@ def split_text(
     return chunks
 
 
+def without_head(chunk: str) -> str:
+    """Un fragmento de una tabla, sin el encabezado que se repite en cada uno."""
+    return chunk.removeprefix(_TABLE_HEAD.match(chunk).group())
+
+
 def without_overlap(previous: str, chunk: str, overlap: int = CHUNK_OVERLAP) -> str:
     """Quita del comienzo de `chunk` lo que ya estaba en `previous`."""
     if head := _TABLE_HEAD.match(chunk).group():

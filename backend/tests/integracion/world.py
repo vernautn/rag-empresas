@@ -149,11 +149,12 @@ class World:
 
     def limit(self, company: Company, kind: str, quota: int, used: int) -> None:
         """Pasa la empresa a un plan propio, con ese límite y ese uso en el mes."""
-        quotas = {"questions": 1000, "files": 1000, "documents": 1000} | {kind: quota}
+        kinds = ("questions", "files", "documents", "readings")
+        quotas = dict.fromkeys(kinds, 1000) | {kind: quota}
         self.sql.execute(
             "insert into public.plans"
-            " (id, name, monthly_questions, monthly_files, monthly_documents)"
-            " values (%s, 'Prueba', %s, %s, %s)",
+            " (id, name, monthly_questions, monthly_files, monthly_documents, monthly_readings)"
+            " values (%s, 'Prueba', %s, %s, %s, %s)",
             (self.tag, *quotas.values()),
         )
         self.sql.execute(

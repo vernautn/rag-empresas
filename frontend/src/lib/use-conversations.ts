@@ -6,9 +6,16 @@ import {
   errorMessage,
   getExchanges,
   listConversations,
+  type LongReading,
+  type NewExchange,
+  type Offer,
+  type OnText,
+  type ReadingChoice,
+  readDocuments,
   renameConversation,
   type SavedConversation,
   type SavedExchange,
+  TooLongError,
 } from "./api";
 
 export type Exchange = {
@@ -20,6 +27,12 @@ export type Exchange = {
   partial?: string;
   answer?: Answer;
   error?: string;
+  /** Si no es una pregunta sino leer documentos enteros: cuáles. */
+  reading?: ReadingChoice[];
+  /** Falló por ser demasiado largo: se puede elegir qué páginas. */
+  tooLong?: LongReading;
+  /** Falta elegir con qué documentos. No se guarda: al volver a abrir el chat ya no está. */
+  offer?: Offer;
 };
 
 export type Conversation = {
@@ -107,10 +120,30 @@ export function useConversations(companyId: string) {
   }
 
   /** Pregunta en una conversación, o en una nueva si no se indica cuál. Devuelve su clave. */
-  function ask(question: string, documentIds: string[], key?: string): string {
+  const ask = (question: string, documentIds: string[], key?: string) =>
+    start({ question }, documentIds, key, (write, id) =>
+      askQuestion(companyId, question, write, id, documentIds),
+    );
+
+  /** Resume un documento entero, o compara dos. `names` son los nombres de cada uno. */
+  const read = (reading: ReadingChoice[], names: string[], key?: string) =>
+    start(
+      { question: names[1] ? `Compará ${names[0]} con ${names[1]}` : `Resumí ${names[0]}`, reading },
+      reading.map(({ document_id }) => document_id),
+      key,
+      (write, id) => readDocuments(companyId, reading, write, id),
+    );
+
+  function start(
+    asked: Pick<Exchange, "question" | "reading">,
+    documentIds: string[],
+    key: string | undefined,
+    send: (onText: OnText, conversationId?: string) => Promise<NewExchange>,
+  ): string {
+    const { question } = asked;
     const current = conversations.find((item) => item.key === key);
     const conversationKey = current?.key ?? `new-${nextKey.current++}`;
-    const exchange: Exchange = { key: `asked-${nextKey.current++}`, question };
+    const exchange: Exchange = { key: `asked-${nextKey.current++}`, ...asked };
     setConversations((all) => [
       {
         ...(current ?? { key: conversationKey, title: question }),
@@ -132,14 +165,22 @@ export function useConversations(companyId: string) {
       update(({ partial = "" }) => ({ partial: partial + text }));
     // La IA ya no tiene en cuenta lo que se ocultó: que en pantalla tampoco siga.
     if (current) void load(current.key);
-    const asked = nextKey.current++;
-    askQuestion(companyId, question, write, current?.id, documentIds).then(
+    const sent = nextKey.current++;
+    send(write, current?.id).then(
       (saved) => {
-        update(() => ({ id: saved.id, answer: toAnswer(saved) }), saved.conversation_id);
+        const { id, question, offer } = saved;
+        update(
+          () => ({ id, question, answer: toAnswer(saved), offer: offer ?? undefined }),
+          saved.conversation_id,
+        );
         // El chat se volvió a leer mientras tanto: esta puede ser de antes de perder el acceso.
-        if (lastApplied.current[conversationKey] > asked) void load(conversationKey);
+        if (lastApplied.current[conversationKey] > sent) void load(conversationKey);
       },
-      (cause) => update(() => ({ error: errorMessage(cause) })),
+      (cause) =>
+        update(() => ({
+          error: errorMessage(cause),
+          tooLong: cause instanceof TooLongError ? cause.reading : undefined,
+        })),
     );
     return conversationKey;
   }
@@ -188,6 +229,7 @@ export function useConversations(companyId: string) {
     add,
     load,
     ask,
+    read,
     setDocumentIds,
     rename,
     remove,

@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from io import BytesIO
 
 from PIL import Image, ImageOps
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
 
-from app.office import check_unzipped_size, office_kind, read_csv, read_docx, read_pptx, read_xlsx
+from app.office import check_unzipped_size, count_images, office_kind, read_csv, read_docx, read_pptx, read_xlsx
 from app.pages import MAX_TEXT_CHARS, ExtractionError, Page, TooMuchText, clean
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ XLSX = f"{_OFFICE}.spreadsheetml.sheet"
 PPTX = f"{_OFFICE}.presentationml.presentation"
 IMAGE_FORMATS = {PNG: "PNG", JPEG: "JPEG", WEBP: "WEBP"}
 OFFICE_READERS = {DOCX: read_docx, XLSX: read_xlsx, PPTX: read_pptx}
+MIN_IMAGE_SIDE = 100  # Más chicas son íconos, líneas o viñetas: en puntos de la imagen.
 EXTENSIONS = {
     PDF: "pdf",
     TXT: "txt",
@@ -59,6 +60,7 @@ class Reading:
     pages: list[Page]
     scans: dict[int | None, bytes] = field(default_factory=dict)  # Por número de página.
     scan_type: str = PDF
+    unread_images: int = 0
 
 
 def detect_type(filename: str, content: bytes) -> str | None:
@@ -134,7 +136,8 @@ def read_file(content: bytes, mime_type: str) -> Reading:
     else:
         raise ExtractionError("Tipo de archivo no soportado.")
     _check_length(pages)
-    return Reading(pages)
+    images = count_images(content) if mime_type in OFFICE_READERS else 0
+    return Reading(pages, unread_images=images)
 
 
 def _check_length(pages: list[Page]) -> None:
@@ -158,6 +161,7 @@ def _read_pdf(content: bytes) -> Reading:
     pages: list[Page] = []
     scans: dict[int | None, bytes] = {}
     scanned = 0
+    images: set[object] = set()  # Una que se repite, como el logo en cada página, cuenta una vez.
     try:
         reader = PdfReader(BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(""):
@@ -165,6 +169,7 @@ def _read_pdf(content: bytes) -> Reading:
         for number, page in enumerate(reader.pages, start=1):
             if text := clean(page.extract_text()):
                 pages.append(Page(text, number))
+                images |= _images_in(page)
                 continue
             contents = page.get_contents()
             if contents is None or not contents.get_data().strip():
@@ -189,7 +194,20 @@ def _read_pdf(content: bytes) -> Reading:
             f"El PDF tiene {scanned} páginas escaneadas y el máximo es {MAX_OCR_PAGES}."
         )
     _check_length(pages)
-    return Reading(pages, scans)
+    return Reading(pages, scans, unread_images=len(images))
+
+
+def _images_in(page: PageObject) -> set[object]:
+    """Las imágenes de una página que ya tiene texto, así que no pasa por OCR."""
+    resources = page.get("/Resources")
+    objects = resources.get_object().get("/XObject") if resources else None
+    found = set()
+    for name, reference in (objects.get_object().items() if objects else ()):
+        image = reference.get_object()
+        sides = image.get("/Width", 0), image.get("/Height", 0)
+        if image.get("/Subtype") == "/Image" and min(sides) >= MIN_IMAGE_SIDE:
+            found.add(getattr(reference, "idnum", None) or (page.page_number, name))
+    return found
 
 
 def _prepare_image(content: bytes, mime_type: str) -> bytes:

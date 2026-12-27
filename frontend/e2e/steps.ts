@@ -31,7 +31,7 @@ export const goTo = (page: Page, section: string) =>
     .click();
 
 /** Sube un archivo desde Documentos y espera a que esté leído. */
-export async function upload(page: Page, button: string, name: string, content: string) {
+export async function upload(page: Page, button: string, name: string, content: string | Buffer) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: button, exact: true }).click();
   await (await chooser).setFiles({ name, mimeType: "text/csv", buffer: Buffer.from(content) });

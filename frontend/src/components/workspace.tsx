@@ -2,7 +2,7 @@
 
 import { type DragEvent, useEffect, useEffectEvent, useState } from "react";
 import { flushSync } from "react-dom";
-import type { Company, GeneratedFile, Source } from "@/lib/api";
+import type { Company, GeneratedFile, ReadingChoice, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
 import { useDocuments } from "@/lib/use-documents";
 import { useFolders } from "@/lib/use-folders";
@@ -118,9 +118,17 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     setAttachedIds((all) => [...all, ...ids]);
   }
 
-  function ask(question: string) {
+  const ask = (question: string) => start(() => chats.ask(question, scope, activeKey));
+
+  function read(reading: ReadingChoice[]) {
+    const names = reading.map(({ document_id: id }) => store.find(id)?.filename ?? "el documento");
+    start(() => chats.read(reading, names, activeKey));
+  }
+
+  /** `send` devuelve en qué chat quedó. */
+  function start(send: () => string) {
     const update = () => {
-      setActiveKey(chats.ask(question, scope, activeKey));
+      setActiveKey(send());
       clearAttachments();
     };
     // Solo la primera pregunta mueve el cuadro para escribir.
@@ -227,6 +235,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
         {view === "chat" && (
           <Chat
             key={activeKey ?? "new"}
+            companyId={company.id}
             conversation={conversation}
             store={store}
             folders={foldersStore.folders}
@@ -238,6 +247,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
               activeKey ? chats.setDocumentIds(activeKey, ids) : setNewScope(ids)
             }
             onAsk={ask}
+            onRead={read}
             onRetryLoad={() => activeKey && chats.load(activeKey)}
             onShow={show}
           />

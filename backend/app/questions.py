@@ -1,46 +1,37 @@
-import asyncio
-import json
-import logging
 import re
-from collections.abc import AsyncIterator, Callable
-from functools import partial
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
-from supabase import Client, PostgrestAPIError
+from supabase import Client
 
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.conversations import (
-    HIDDEN,
-    Exchange,
+    Offer,
+    SavedExchange,
     exchange_states,
-    file_link,
     require_conversation,
+    save_exchange,
 )
-from app.db import FOREIGN_KEY_VIOLATION
 from app.documents import current_documents
 from app.file_requests import create_file
-from app.limits import MAX_SLOW_REQUESTS_IN_TOTAL, SlowRequest, slow_request
-from app.usage import quota, refund
+from app.limits import SlowRequest
+from app.readings import Choice, Task, TooLong, answer_reading, read_documents
+from app.streaming import OnText, stream
+from app.usage import quota, recorded, refund
 
 router = APIRouter(prefix="/companies/{company_id}/questions", tags=["preguntas"])
 
-logger = logging.getLogger(__name__)
-
 MATCH_COUNT = 8
 HISTORY_COUNT = 6
+MAX_OFFERED = 6
 # En lugar de la respuesta que usó una versión anterior: así "¿y ahora?" se entiende, pero la IA no
 # repite un dato viejo.
 OUTDATED = "(Esta respuesta ya no vale: usó un documento que después se reemplazó.)"
-
-# Aparte de los hilos del servidor: así lo demás no espera a que la IA termine de escribir.
-_streaming = CapacityLimiter(MAX_SLOW_REQUESTS_IN_TOTAL)
-_unfinished: set[asyncio.Task] = set()  # Python puede descartar a mitad una que nadie guarda.
 
 
 class Question(BaseModel):
@@ -50,10 +41,6 @@ class Question(BaseModel):
     conversation_id: UUID | None = None  # Sin este dato, empieza un chat nuevo.
     # Para responder solo con esos documentos.
     document_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)] | None = None
-
-
-class SavedExchange(Exchange):
-    conversation_id: UUID
 
 
 @router.post("", response_model=SavedExchange, dependencies=[SlowRequest])
@@ -67,50 +54,13 @@ def ask_question(
 async def stream_question(
     body: Question, membership: MembershipDep, supabase: SupabaseDep, ai: AIDep
 ) -> StreamingResponse:
-    """Lo mismo, pero el texto llega a medida que la IA lo escribe.
-
-    Cada renglón es un JSON: `{"text": …}` por cada pedazo y, al final, `{"exchange": …}` con lo que
-    se guardó o `{"error": …}`. Lo que falla antes del primer pedazo responde con su código, como en
-    cualquier ruta. Si se corta la conexión, igual se termina y se guarda: la IA ya está trabajando,
-    y si no contara, cortando a tiempo se la podría usar sin límite.
-    """
-    events: asyncio.Queue[dict | HTTPException] = asyncio.Queue()
-    send = partial(asyncio.get_running_loop().call_soon_threadsafe, events.put_nowait)
-
-    def work() -> dict:
-        return _ask(body, membership, supabase, ai, lambda text: send({"text": text}))
-
-    async def run() -> None:
-        try:
-            # Hasta que termina de verdad, y no hasta que se corta la conexión.
-            with slow_request(membership.user_id):
-                exchange = await to_thread.run_sync(work, limiter=_streaming)
-            saved = SavedExchange.model_validate(exchange).model_dump(mode="json")
-            events.put_nowait({"exchange": saved})
-        except HTTPException as error:
-            events.put_nowait(error)
-        except Exception:
-            logger.exception("Falló una pregunta")
-            events.put_nowait(HTTPException(500, "Algo falló al responder. Probá de nuevo."))
-
-    task = asyncio.create_task(run())
-    _unfinished.add(task)
-    task.add_done_callback(_unfinished.discard)
-
-    first = await events.get()
-    if isinstance(first, HTTPException):
-        raise first
-
-    async def lines() -> AsyncIterator[str]:
-        event = first
-        while "text" in event:
-            yield json.dumps(event, ensure_ascii=False) + "\n"
-            event = await events.get()
-            if isinstance(event, HTTPException):
-                event = {"error": event.detail}
-        yield json.dumps(event, ensure_ascii=False) + "\n"
-
-    return StreamingResponse(lines(), media_type="application/x-ndjson")
+    """Lo mismo, pero el texto llega a medida que la IA lo escribe. Ver `app.streaming`."""
+    return await stream(
+        membership.user_id,
+        lambda on_text: SavedExchange.model_validate(
+            _ask(body, membership, supabase, ai, on_text)
+        ),
+    )
 
 
 def _ask(
@@ -118,12 +68,15 @@ def _ask(
     membership: Membership,
     supabase: Client,
     ai: GeminiAI,
-    on_text: Callable[[str], None] | None = None,
+    on_text: OnText | None = None,
 ) -> dict:
     if body.conversation_id:
         require_conversation(supabase, membership, body.conversation_id)
     try:
-        with quota(supabase, membership.company_id, "questions"):
+        with (
+            quota(supabase, membership.company_id, "questions"),
+            recorded(supabase, membership.company_id, "question"),
+        ):
             exchange = _answer(body, membership, supabase, ai, on_text)
     except AIError as error:
         raise HTTPException(503 if error.temporary else 502, str(error)) from error
@@ -138,7 +91,7 @@ def _answer(
     membership: Membership,
     supabase: Client,
     ai: GeminiAI,
-    on_text: Callable[[str], None] | None,
+    on_text: OnText | None,
 ) -> dict | None:
     """None si el chat ya no existe."""
     question = body.question.replace("\x00", "")
@@ -148,7 +101,7 @@ def _answer(
         if body.conversation_id
         else ([], set())
     )
-    file = None
+    file = offer = None
 
     # "¿Y a quién?" no sirve para buscar: primero se completa con lo que se venía hablando.
     full_question = ai.complete_question(question, history) if history else question
@@ -173,21 +126,30 @@ def _answer(
     )
     if fragments:
         result = ai.answer(full_question, fragments, on_text)
-        if result.file_format == "none":
+        if result.wants in ("summary", "comparison"):
+            read = _read_whole(
+                supabase, ai, membership, embedding, result.wants, document_ids, on_text
+            )
+            answer, sources, offer = read.answer, read.sources, read.offer
+            used |= read.document_ids
+        elif result.wants == "answer":
             answer = result.answer
             # El modelo podría citar un número repetido o inexistente.
             numbers = dict.fromkeys(result.sources)
             sources = [fragments[n - 1] for n in numbers if 1 <= n <= len(fragments)]
             used |= {source["document_id"] for source in sources}
         else:
-            with quota(supabase, membership.company_id, "files"):
+            with (
+                quota(supabase, membership.company_id, "files"),
+                recorded(supabase, membership.company_id, "file"),
+            ):
                 created = create_file(
                     supabase,
                     ai,
                     membership,
                     full_question,
                     embedding,
-                    result.file_format,
+                    result.wants,
                     document_ids,
                 )
             answer, sources, file = created.answer, created.sources, created.file
@@ -202,60 +164,66 @@ def _answer(
             else "Todavía no hay documentos listos para consultar."
         )
 
-    answer = answer.replace("\x00", "")
-    saved = (
-        supabase.rpc(
-            "save_exchange",
-            {
-                "p_company_id": membership.company_id,
-                "p_user_id": membership.user_id,
-                "p_conversation_id": body.conversation_id and str(body.conversation_id),
-                "p_question": question,
-                "p_answer": answer,
-                "p_chunk_ids": [source["chunk_id"] for source in sources],
-                "p_document_ids": sorted(used),
-            },
-        )
-        .execute()
-        .data
+    return save_exchange(
+        supabase,
+        membership,
+        body.conversation_id,
+        question,
+        answer,
+        sources,
+        used,
+        document_ids,
+        file,
+        offer,
     )
-    if not saved:
-        return None
-    exchange_id, conversation_id = saved[0]["exchange_id"], saved[0]["conversation_id"]
-    if document_ids or body.conversation_id:
-        # Al volver a abrir el chat, sigue con los mismos documentos.
-        document_ids = current_documents(supabase, membership, document_ids)
-        supabase.table("conversations").update({"document_ids": document_ids}).eq(
-            "id", conversation_id
-        ).execute()
-    if file:
-        try:
-            supabase.table("exchange_files").insert(
-                {
-                    "exchange_id": exchange_id,
-                    "name": file.filename,
-                    "content": file.model_dump(mode="json"),
-                }
-            ).execute()
-        except PostgrestAPIError as error:
-            if error.code == FOREIGN_KEY_VIOLATION:  # Se borró el chat, y con él la respuesta.
-                return None
-            raise
-    exchange = {
-        "id": exchange_id,
-        "conversation_id": conversation_id,
-        "question": question,
-        "answer": answer,
-        "sources": sources,
-        "file": file
-        and file_link(membership, conversation_id, exchange_id, file.filename),
+
+
+@dataclass(frozen=True)
+class WholeReading:
+    answer: str
+    sources: list[dict]
+    document_ids: set[str]
+    offer: Offer | None = None
+
+
+def _read_whole(
+    supabase: Client,
+    ai: GeminiAI,
+    membership: Membership,
+    embedding: list[float],
+    task: Task,
+    document_ids: list[str] | None,
+    on_text: OnText | None,
+) -> WholeReading:
+    """Resume o compara si ya se sabe con qué documentos. Si no, ofrece los que pueden ser."""
+    needed = 2 if task == "comparison" else 1
+    search = {
+        "p_company_id": membership.company_id,
+        "p_user_id": membership.user_id,
+        "p_query_embedding": embedding,
+        "p_document_ids": document_ids,
     }
-    # Armar un archivo puede tardar dos minutos: en ese tiempo pudo perder el acceso, o pudieron
-    # reemplazar algo de lo que usó.
-    state = exchange_states(supabase, membership, [exchange_id]).get(exchange_id)
-    if state is None:
-        return None
-    return exchange | (HIDDEN if state.hidden else {"outdated": state.outdated})
+    found = supabase.rpc("rank_visible_documents", search).execute().data
+    if len(found) < needed:
+        return WholeReading(
+            "Para comparar hacen falta dos documentos. Elegilos acá abajo.", [], set()
+        )
+    if len(found) > needed:
+        offer = Offer(task=task, documents=found[:MAX_OFFERED])
+        question = (
+            "¿Cuáles querés que compare? Elegí dos acá abajo."
+            if task == "comparison"
+            else "¿Cuál querés que resuma? Elegilo acá abajo."
+        )
+        return WholeReading(question, [], set(), offer)
+    choices = [Choice(document_id=document["document_id"]) for document in found]
+    ids = {document["document_id"] for document in found}
+    try:
+        documents = read_documents(supabase, membership, choices)
+    except TooLong as error:
+        return WholeReading(str(error.detail), [], ids)
+    result = answer_reading(supabase, ai, membership, documents, on_text)
+    return WholeReading(result.answer, result.sources, ids)
 
 
 def _recent_exchanges(

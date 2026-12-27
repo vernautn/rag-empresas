@@ -24,6 +24,12 @@ class Page:
     head: str = ""
 
 
+def page_label(filename: str, number: int | None) -> str:
+    """"pág. 3", o "diapositiva 3" en un PowerPoint. Vacío si no tiene páginas."""
+    unit = "diapositiva" if filename.lower().endswith(".pptx") else "pág."
+    return f"{unit} {number}" if number else ""
+
+
 def clean(text: str) -> str:
     # Postgres no acepta NUL, y los surrogates sueltos no se pueden codificar en UTF-8.
     text = text.replace("\x00", "").encode("utf-8", errors="ignore").decode("utf-8")

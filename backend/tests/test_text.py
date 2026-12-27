@@ -3,10 +3,22 @@ from io import BytesIO
 import pytest
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DictionaryObject, NameObject
 
 from app import extraction
 from app.chunking import split_text
-from app.extraction import JPEG, PDF, PNG, TXT, WEBP, ExtractionError, Page, detect_type, extract_pages
+from app.extraction import (
+    JPEG,
+    PDF,
+    PNG,
+    TXT,
+    WEBP,
+    ExtractionError,
+    Page,
+    detect_type,
+    extract_pages,
+    read_file,
+)
 from tests.helpers import make_image, make_pdf
 
 
@@ -145,3 +157,30 @@ def test_unreadable_images(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(extraction, "MAX_IMAGE_PIXELS", 10)
     with pytest.raises(ExtractionError, match="resolución"):
         extract_pages(make_image(), PNG, no_ocr)
+
+
+def test_counts_the_images_that_are_not_read() -> None:
+    """En una página con texto, las imágenes no pasan por OCR. En una escaneada, sí."""
+
+    def with_images(*sizes: tuple[int, int]) -> PdfReader:
+        writer = PdfWriter(BytesIO(make_pdf("Con texto", "Con más texto")))
+        images = [
+            PdfReader(BytesIO(make_image("PDF", size))).pages[0]["/Resources"]["/XObject"]
+            for size in sizes
+        ]
+        objects = DictionaryObject()
+        for number, found in enumerate(images):
+            [image] = found.values()
+            copy = image.get_object().clone(writer)
+            objects[NameObject(f"/I{number}")] = writer._add_object(copy)
+        for page in writer.pages:  # Como un logo: la misma en las dos.
+            page["/Resources"][NameObject("/XObject")] = objects
+        output = BytesIO()
+        writer.write(output)
+        return output.getvalue()
+
+    assert read_file(make_pdf("Con texto"), PDF).unread_images == 0
+    assert read_file(with_images((200, 200), (100, 300), (99, 900)), PDF).unread_images == 2
+    scanned = merge(make_pdf("Con texto"), make_image("PDF", (300, 300)))
+    reading = read_file(scanned, PDF)
+    assert (list(reading.scans), reading.unread_images) == ([2], 0)

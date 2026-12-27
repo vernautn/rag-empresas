@@ -39,6 +39,7 @@ def test_counts_what_was_used(client: TestClient, ai: FakeAI) -> None:
         {"kind": "questions", "used": 2, "quota": 500},
         {"kind": "files", "used": 1, "quota": 50},
         {"kind": "documents", "used": 1, "quota": 200},
+        {"kind": "readings", "used": 0, "quota": 30},
     ]
 
 
@@ -76,7 +77,7 @@ def test_failures_do_not_count(client: TestClient, db: FakeSupabase, ai: FakeAI)
     ai.error = None
     ai.file = word(source=99)  # Sin datos, no hay archivo.
     assert ask(client).json()["file"] is None
-    assert db.used == {"questions": 1, "files": 0, "documents": 1}
+    assert db.used == {"questions": 1, "files": 0, "documents": 1, "readings": 0}
 
 
 def test_failures_caused_by_the_request_count(
@@ -87,7 +88,7 @@ def test_failures_caused_by_the_request_count(
     ai.error = AIError("Demasiado largo", counts=True)
     assert ask(client).status_code == 502
     upload(client)
-    assert db.used == {"questions": 1, "files": 0, "documents": 2}
+    assert db.used == {"questions": 1, "files": 0, "documents": 2, "readings": 0}
 
 
 @pytest.mark.parametrize("moment", ["waiting", "reading"])
@@ -172,7 +173,7 @@ def test_deleting_the_chat_before_its_file_is_saved_counts(
         404,
         {"detail": "Este chat se borró mientras se respondía la pregunta"},
     )
-    assert db.used == {"questions": 1, "files": 1, "documents": 1}
+    assert db.used == {"questions": 1, "files": 1, "documents": 1, "readings": 0}
 
 
 def test_rejected_files_do_not_count(client: TestClient, db: FakeSupabase) -> None:

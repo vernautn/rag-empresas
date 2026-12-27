@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import questions
+from app import conversations
 from app.files import Block, WordContent
 from tests.helpers import VECTOR, FakeAI
 from tests.integracion.world import WORD, Company, Person, World, answer
@@ -345,9 +345,9 @@ def test_losing_access_while_the_ai_answers(
             assert response.status_code == 204
         return link(membership, chat, *args)
 
-    link = questions.file_link
+    link = conversations.file_link
     monkeypatch.setattr(ai, "build_file", build_file)
-    monkeypatch.setattr(questions, "file_link", file_link)
+    monkeypatch.setattr(conversations, "file_link", file_link)
     response = world.ask(caro, company)
     if deleted == "el chat":
         assert (response.status_code, "se borró" in response.json()["detail"]) == (404, True)

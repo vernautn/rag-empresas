@@ -7,6 +7,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -20,9 +21,11 @@ from app.extraction import (
     XLSX,
     detect_type,
     extract_pages,
+    read_file,
     rejection_reason,
 )
 from app.pages import ExtractionError, Page
+from tests.helpers import make_image
 
 
 def no_ocr(_content: bytes, _mime_type: str) -> str:
@@ -192,3 +195,33 @@ def test_damaged_and_oversized_files(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(office, "MAX_UNZIPPED_BYTES", 100)
     with pytest.raises(ExtractionError, match="demasiado grande"):
         extract_pages(content, XLSX, no_ocr)
+
+
+def test_counts_the_images_that_are_not_read() -> None:
+    def image() -> BytesIO:  # De otro tamaño: Office guarda una sola vez las repetidas.
+        sizes.append(len(sizes) + 100)
+        return BytesIO(make_image(size=(sizes[-1], 100)))
+
+    sizes: list[int] = []
+    document = Document()
+    document.add_paragraph("Con texto")
+    assert read_file(saved(document), DOCX).unread_images == 0
+    logo = image()
+    document.sections[0].header.paragraphs[0].add_run().add_picture(logo)
+    document.add_picture(image())
+    document.add_picture(image())
+    assert read_file(saved(document), DOCX).unread_images == 2
+
+    deck = Presentation()
+    repeated = image()
+    for _ in range(3):
+        slide = deck.slides.add_slide(deck.slide_layouts[5])
+        slide.shapes.title.text = "Con texto"
+        slide.shapes.add_picture(repeated, 0, 0)
+    slide.shapes.add_picture(image(), 0, 0)
+    assert read_file(saved(deck), PPTX).unread_images == 2
+
+    book = Workbook()
+    book.active.append(["Con texto"])
+    book.active.add_image(Image(image()), "C3")
+    assert read_file(saved(book), XLSX).unread_images == 1

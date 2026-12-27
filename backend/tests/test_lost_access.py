@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import pytest
 from fastapi.testclient import TestClient
 
-from app import questions
+from app import conversations
 from app.files import Block, WordContent
 from tests.conftest import AUTH_A, AUTH_B, COMPANY_A, USER_B
 from tests.helpers import FakeAI, FakeSupabase, make_member
@@ -169,7 +169,7 @@ def test_the_ai_receives_only_the_other_exchanges(
     shown = reopen(client, chat)
     assert shown[2:4] == [only_the_question(secret), only_the_question(repeated)]
     for index, exchange in ((0, public), (1, without_sources)):
-        assert shown[index] | {"conversation_id": chat} == exchange
+        assert shown[index] | {"conversation_id": chat, "offer": None} == exchange
 
     folder.recover()
     ask(client, "¿Y ella?", chat)
@@ -218,7 +218,7 @@ def test_losing_it_while_the_ai_answers(
     monkeypatch.setattr(ai, "build_file", build_file)
     exchange = ask(client, "¿Cuánto cobra?")
     chat = exchange["conversation_id"]
-    assert exchange == only_the_question(exchange) | {"conversation_id": chat}
+    assert exchange == only_the_question(exchange) | {"conversation_id": chat, "offer": None}
 
     folder.recover()  # Quedó guardada entera.
     assert (reopen(client, chat)[0]["answer"], reopen(client, chat)[0]["hidden"]) == (SALARY, False)
@@ -246,9 +246,9 @@ def test_deleting_something_meanwhile_does_not_uncover_it(
         (saved if deleted == "el chat" else saved[0]["exchange_sources"]).clear()
         return link(*args)
 
-    link = questions.file_link
+    link = conversations.file_link
     monkeypatch.setattr(ai, "build_file", build_file)
-    monkeypatch.setattr(questions, "file_link", file_link)
+    monkeypatch.setattr(conversations, "file_link", file_link)
     body = {"question": "¿Cuánto cobra?"}
     response = client.post(f"{URL}/questions", json=body, headers=AUTH_B)
     if deleted == "el chat":

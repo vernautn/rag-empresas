@@ -9,6 +9,7 @@ from app.auth import Membership
 from app.chunking import without_overlap
 from app.documents import current_documents
 from app.files import FileFormat, GeneratedFile, cited_numbers
+from app.pages import page_label
 
 # Cerca de 60 mil tokens: entra holgado en el límite por minuto del plan gratis de Gemini.
 MAX_CHARS = 200_000
@@ -67,9 +68,8 @@ def create_file(
 
 
 def _label(fragment: dict) -> str:
-    filename, page = fragment["filename"], fragment["page_number"]
-    unit = "diapositiva" if filename.lower().endswith(".pptx") else "pág."
-    return filename + (f", {unit} {page}" if page else "")
+    page = page_label(fragment["filename"], fragment["page_number"])
+    return fragment["filename"] + (f", {page}" if page else "")
 
 
 def _read_documents(
@@ -114,7 +114,7 @@ def _try_to_read(
     chunks = _read_chunks(supabase, membership.company_id, list(complete)) if complete else []
     expected = sum(d["char_count"] for d in ranked if d["document_id"] in complete)
     whole = sum(len(chunk["content"]) for chunk in chunks) == expected
-    fragments = _in_reading_order(chunks, complete)
+    fragments = in_reading_order(chunks, complete)
     if partial:
         best = (
             supabase.rpc("search_chunks", search | {"p_match_count": MAX_PARTIAL_FRAGMENTS})
@@ -145,7 +145,8 @@ def _read_chunks(supabase: Client, company_id: str, document_ids: list[str]) -> 
     return rows
 
 
-def _in_reading_order(rows: list[dict], names: dict[str, str]) -> list[dict]:
+def in_reading_order(rows: list[dict], names: dict[str, str]) -> list[dict]:
+    """Los fragmentos de esos documentos, sin lo que se repite de uno a otro."""
     # Los más relacionados con el pedido van primero; dentro de cada uno, en orden.
     position = {document_id: index for index, document_id in enumerate(names)}
     rows.sort(key=lambda row: position[row["document_id"]])

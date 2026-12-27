@@ -1,8 +1,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.activity import router as activity_router
 from app.companies import router as companies_router
@@ -14,6 +15,8 @@ from app.folders import router as folders_router
 from app.limits import BodyLimit, SecurityHeaders
 from app.people import router as people_router
 from app.questions import router as questions_router
+from app.readings import TooLong
+from app.readings import router as readings_router
 from app.usage import router as usage_router
 
 # Al arrancar, y no en el primer pedido: con las claves mal puestas, el servidor no prende.
@@ -44,7 +47,14 @@ app.include_router(documents_router)
 app.include_router(folders_router)
 app.include_router(people_router)
 app.include_router(questions_router)
+app.include_router(readings_router)
 app.include_router(usage_router)
+
+
+@app.exception_handler(TooLong)
+def too_long(_request: Request, error: TooLong) -> JSONResponse:
+    content = {"detail": error.detail, "too_long": error.reading.model_dump(mode="json")}
+    return JSONResponse(content, error.status_code)
 
 
 @app.get("/health")

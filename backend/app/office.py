@@ -1,6 +1,7 @@
 """Lee el texto de archivos de Word, Excel, PowerPoint y CSV."""
 
 import csv
+import re
 from collections import Counter
 from collections.abc import Sequence
 from datetime import date, datetime, time
@@ -19,6 +20,12 @@ from app.pages import MAX_TEXT_CHARS, ExtractionError, Page, TooMuchText, clean
 MAX_UNZIPPED_BYTES = 300 * 1024 * 1024
 MAX_ZIP_ENTRIES = 20_000
 ZIP_ENTRY = b"PK\x01\x02"  # Así empieza cada entrada en el índice de un zip.
+
+# Qué usa el texto, cada diapositiva o cada hoja. Los dibujos propios de Office son .emf o .wmf.
+IMAGE_LIST = re.compile(
+    r"^(word/_rels/document\.xml|ppt/slides/_rels/.+|xl/drawings/_rels/.+)\.rels$"
+)
+IMAGE_USED = re.compile(rb'media/([^"/]+\.(?:png|jpe?g|gif|bmp|tiff?|webp))"', re.IGNORECASE)
 
 HEADER_SEARCH_ROWS = 10
 MAX_TITLE_CHARS = 200
@@ -59,6 +66,13 @@ def check_unzipped_size(content: bytes) -> None:
             or sum(entry.file_size for entry in entries) > MAX_UNZIPPED_BYTES
         ):
             raise ExtractionError("El archivo es demasiado grande para leerlo.")
+
+
+def count_images(content: bytes) -> int:
+    """Las distintas que se usan en el contenido, sin las del encabezado ni las del diseño."""
+    with ZipFile(BytesIO(content)) as archive:
+        lists = [archive.read(name) for name in archive.namelist() if IMAGE_LIST.search(name)]
+    return len({image for used in lists for image in IMAGE_USED.findall(used)})
 
 
 def read_docx(content: bytes) -> list[Page]:

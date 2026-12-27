@@ -16,12 +16,21 @@ TEN = 10
 
 
 def calls(
-    world: World, client: TestClient, company: Company, people: list[Person], kind: str
+    world: World,
+    client: TestClient,
+    company: Company,
+    people: list[Person],
+    kind: str,
+    document: str | None = None,
 ) -> list[Callable[[], httpx.Response]]:
     """Diez pedidos repartidos: cada persona puede tener hasta cuatro lentos a la vez."""
 
     def call(number: int):
         person = people[number % len(people)]
+        if kind == "readings":
+            body = {"documents": [{"document_id": document}]}
+            url = f"{company.url}/readings/stream"
+            return lambda: client.post(url, json=body, headers=person.headers)
         if kind != "documents":
             return lambda: world.ask(person, company)
         file = {"file": (f"{number}.txt", b"hola")}
@@ -33,22 +42,29 @@ def calls(
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["ok", "falla"])
-@pytest.mark.parametrize("kind", ["questions", "files", "documents"])
+@pytest.mark.parametrize("kind", ["questions", "files", "documents", "readings"])
 def test_ten_requests_for_three_places(
     world: World, client: TestClient, sql: psycopg.Connection, ai: FakeAI, kind: str, fails: bool
 ) -> None:
     people = [world.person(name) for name in ("ana", "beto", "caro")]
     company = world.company(*people)
+    document = None
+    if kind in ("files", "readings"):
+        document = world.upload(people[0], company, "precios.txt")
     if kind == "files":
-        world.upload(people[0], company, "precios.txt")
         ai.file = WORD
     # Con algo usado antes: devolver dos veces no puede quedar tapado por el cero.
     used = 5 if fails else 0
     world.limit(company, kind, quota=used + 3, used=used)
 
-    step = {"questions": "embed_query", "files": "build_file", "documents": "embed_documents"}[kind]
+    step = {
+        "questions": "embed_query",
+        "files": "build_file",
+        "documents": "embed_documents",
+        "readings": "summarize",
+    }[kind]
     working = Pause(ai, step, AIError("IA saturada", temporary=True) if fails else None)
-    requests = calls(world, client, company, people, kind)
+    requests = calls(world, client, company, people, kind, document)
     with ThreadPoolExecutor(TEN) as pool:
         if kind == "files":  # Antes de armar el archivo, cada uno pasa por la pregunta.
             answering = Pause(ai, "answer")

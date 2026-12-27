@@ -1,14 +1,16 @@
 "use client";
 
 import { type FormEvent, type KeyboardEvent, useState } from "react";
-import type { Folder } from "@/lib/api";
+import type { Folder, ReadingChoice } from "@/lib/api";
 import { type DocumentsState, STATUS } from "@/lib/use-documents";
 import { DocumentPicker } from "./document-picker";
 import { replacementError } from "./document-row";
 import { Icon } from "./icons";
+import { ReadingActions } from "./reading-actions";
 import { UploadButton } from "./upload-button";
 
 type Props = {
+  companyId: string;
   store: DocumentsState;
   folders: Folder[];
   /** Los documentos elegidos para responder. Vacío: todos. */
@@ -19,10 +21,12 @@ type Props = {
   onFiles: (files: File[]) => void;
   onScope: (ids: string[]) => void;
   onAsk: (question: string) => void;
+  onRead: (reading: ReadingChoice[]) => void;
 };
 
 export function Composer(props: Props) {
-  const { store, folders, scope, attachedIds, busy, onFiles, onScope, onAsk } = props;
+  const { companyId, store, folders, scope, attachedIds, busy } = props;
+  const { onFiles, onScope, onAsk, onRead } = props;
   const [draft, setDraft] = useState("");
   const [picking, setPicking] = useState(false);
   const attached = [...new Set(attachedIds.flatMap((id) => store.find(id) ?? []))];
@@ -85,6 +89,17 @@ export function Composer(props: Props) {
           selected={scope}
           onChange={onScope}
           onClose={() => setPicking(false)}
+        />
+      )}
+      {(scope.length === 1 || scope.length === 2) && (
+        <ReadingActions
+          companyId={companyId}
+          count={scope.length}
+          busy={busy}
+          onRead={() => {
+            setPicking(false);
+            onRead(scope.map((document_id) => ({ document_id })));
+          }}
         />
       )}
       <textarea

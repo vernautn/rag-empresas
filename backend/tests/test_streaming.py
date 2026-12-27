@@ -42,7 +42,8 @@ def test_the_text_first_and_then_what_was_saved(client: TestClient, ai: FakeAI) 
     assert exchange["answer"] == "".join(e["text"] for e in texts)
     # Lo mismo que al volver a abrirlo, y que por la otra ruta.
     chat = exchange.pop("conversation_id")
-    assert client.get(f"{URL}/conversations/{chat}", headers=AUTH_A).json() == [exchange]
+    [reopened] = client.get(f"{URL}/conversations/{chat}", headers=AUTH_A).json()
+    assert reopened | {"offer": None} == exchange
     body = {"question": "¿Cuánto sale?"}
     other = client.post(f"{URL}/questions", json=body, headers=AUTH_A).json()
     same = {key: value for key, value in other.items() if key not in ("id", "conversation_id")}

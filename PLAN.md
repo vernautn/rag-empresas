@@ -327,23 +327,28 @@ Punta a punta:
 
 **Cómo va a funcionar.** Elegís uno o dos documentos en el chat y pedís un resumen o una comparación. La app los lee completos, no por fragmentos parecidos a la pregunta. Si pedís "resumime el contrato" sin elegirlo, te ofrece los que pueden ser y elegís.
 
-- [ ] **T6.1 Leerlo completo y poder demostrarlo**
+- [x] **T6.1 Leerlo completo y poder demostrarlo**
   1. Antes de llamar a la IA se comprueba que lo que se va a mandar es **todo** el texto guardado. Si falta algo, se corta con un error.
   2. Al subir un documento se cuentan las imágenes que no se leyeron. El resumen lo avisa: "Tiene 3 imágenes que no pude leer".
-- [ ] **T6.2 Límites y gasto**
+  - Se cuentan las que usa el texto, no el logo del encabezado ni los íconos. Los documentos que ya estaban subidos no las tienen contadas: hay que volver a subirlos para que avise.
+- [x] **T6.2 Límites y gasto**
   1. Si pasa el máximo (D12), lo dice **antes** de gastar: "Tiene unas 210 páginas y puedo leer hasta 130 por pedido. Elegí un rango de páginas". Nunca lo acorta sin decirlo.
   2. Límite nuevo de "documentos leídos enteros" por mes y por empresa, visible en Uso. Cada documento cuenta uno; una comparación, dos.
   3. Cumple las reglas de los otros límites: 10 pedidos a la vez no lo pasan, y cortar a mitad cuenta.
   4. Se anota cuántos tokens usó cada operación, por empresa, para ajustar el límite con números reales.
   5. La respuesta tiene un largo máximo, que también limita el gasto. Si la IA se corta ahí, se avisa; no se muestra como completa.
-- [ ] **T6.3 Resumir**: puntos principales, cada uno con su página. Sin datos que no estén en el documento.
-- [ ] **T6.4 Comparar dos**
+  - Cuántas quedan lo ve cualquiera de la empresa, porque es quien elige gastarlas. El resto de Uso sigue siendo de los administradores.
+- [x] **T6.3 Resumir**: puntos principales, cada uno con su página. Sin datos que no estén en el documento.
+- [x] **T6.4 Comparar dos**
   1. Lista qué cambió, qué se agregó y qué se sacó, con la cita de cada lado.
   2. Una cita que no está en el documento no se muestra.
   3. Si son iguales, lo dice. Si no tienen nada que ver, también.
-- [ ] **T6.5 Pantallas**: botones "Resumir" y "Comparar" al elegir documentos, con respuesta en vivo y lo que queda del límite.
+  - La IA sola encontraba 39 de 50 diferencias. Ahora el programa busca antes las frases que están en un solo documento, se las pasa para que las explique, y muestra igual las que ella saltea.
+- [x] **T6.5 Pantallas**: botones "Resumir" y "Comparar" al elegir documentos, con respuesta en vivo y lo que queda del límite.
 
 Medición con la IA real: 5 documentos largos con 10 datos cada uno, repartidos entre el principio, el medio y el final, y 5 pares con 10 diferencias conocidas. Tiene que encontrar al menos 9 de cada 10, y ninguna inventada. Si `gemini-3.5-flash-lite` no llega, se mide `gemini-3.8-flash` y se te consulta, porque cuesta más.
+
+Resultado (26/12/2026, con `gemini-3.5-flash-lite`): **49 de 50 datos y 50 de 50 diferencias, ninguna inventada.** No hizo falta el modelo más caro. Se repite con `python -m scripts.measure_readings`.
 
 Punta a punta:
 
@@ -351,6 +356,7 @@ Punta a punta:
 - **E2E-6b** Comparar dos contratos con monto, plazo y una cláusula distintos: salen los tres.
 - **E2E-6c** Uno demasiado largo: avisa, no descuenta y no llama a la IA. Con un rango de páginas, funciona.
 - **E2E-6d** Pedir por la API un documento de la carpeta privada o de otra empresa: 404, sin gastar.
+  - No tiene pantalla, así que se prueba en `tests/integracion/test_readings.py`, con la base de verdad.
 
 ---
 

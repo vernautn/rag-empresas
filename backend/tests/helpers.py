@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
@@ -8,7 +8,7 @@ from uuid import uuid4
 from PIL import Image
 from supabase import AuthApiError, PostgrestAPIError
 
-from app.ai import EMBEDDING_DIMENSIONS, Answer
+from app.ai import EMBEDDING_DIMENSIONS, Answer, Change, Overview, Point
 from app.files import ExcelContent, WordContent
 
 
@@ -51,6 +51,11 @@ def make_image(
     output = BytesIO()
     Image.new("RGB", size, "white").save(output, image_format, **options)
     return output.getvalue()
+
+
+def make_response(text: str | None, **details: object) -> SimpleNamespace:
+    """Lo que devuelve la librería de Gemini."""
+    return SimpleNamespace(**{"text": text, "candidates": None, "usage_metadata": None} | details)
 
 
 class FakeQuery:
@@ -131,6 +136,7 @@ class FakeQuery:
                     "content_hash": None,
                     "replaces": None,
                     "previous_ids": [],
+                    "unread_images": None,
                 }
                 new = [defaults | row for row in new]
                 for row in new:
@@ -210,9 +216,10 @@ class FakeSupabase:
             "folders": [],
             "past_documents": [],
             "files_to_delete": [],
+            "ai_usage": [],
         }
-        self.quotas = {"questions": 500, "files": 50, "documents": 200}
-        self.used = {"questions": 0, "files": 0, "documents": 0}
+        self.quotas = {"questions": 500, "files": 50, "documents": 200, "readings": 30}
+        self.used = dict.fromkeys(self.quotas, 0)
         self.unconfirmed: set[str] = set()
         self.files: dict[str, bytes] = {}
         self.failures: set[tuple[str, str]] = set()
@@ -552,13 +559,54 @@ class FakeSupabase:
             for k, n in self.used.items()
         ]
 
-    def _rpc_use_quota(self, company_id: str, kind: str) -> list[dict]:
-        allowed = self.used[kind] < self.quotas[kind]
-        self.used[kind] += allowed
-        return [{"allowed": allowed, "quota": self.quotas[kind], "renews_on": "2027-01-01"}]
+    def _rpc_use_quota(self, company_id: str, kind: str, amount: int = 1) -> list[dict]:
+        remaining = max(self.quotas[kind] - self.used[kind], 0)
+        allowed = remaining >= amount
+        self.used[kind] += amount * allowed
+        result = {"allowed": allowed, "quota": self.quotas[kind], "remaining": remaining}
+        return [result | {"renews_on": "2027-01-01"}]
 
-    def _rpc_refund_quota(self, company_id: str, kind: str) -> None:
-        self.used[kind] -= 1
+    def _rpc_refund_quota(self, company_id: str, kind: str, amount: int = 1) -> None:
+        self.used[kind] -= amount
+
+    def _rpc_read_whole_document(
+        self,
+        company_id: str,
+        user_id: str,
+        document_id: str,
+        first_page: int | None,
+        last_page: int | None,
+        max_chars: int,
+    ) -> list[dict]:
+        folders = {f["id"] for f in self._rpc_visible_folders(company_id, user_id)}
+        found = [
+            d
+            for d in self.tables["documents"]
+            if (d["id"], d["company_id"], d["status"]) == (document_id, company_id, "ready")
+            and d["folder_id"] in {None, *folders}
+        ]
+        if not found:
+            return []
+        chunks = [
+            {"id": index} | {key: c[key] for key in ("document_id", "page_number", "content")}
+            for index, c in enumerate(self.tables["document_chunks"])
+            if c["document_id"] == document_id
+        ]
+        pages = [c["page_number"] for c in chunks if c["page_number"]]
+        if first_page:
+            chunks = [c for c in chunks if first_page <= (c["page_number"] or 0) <= last_page]
+        size = sum(len(c["content"]) for c in chunks)
+        row = {key: found[0][key] for key in ("filename", "created_at", "unread_images")}
+        return [
+            row
+            | {
+                "document_id": document_id,
+                "page_count": max(pages, default=None),
+                "char_count": size,
+                "chunk_count": len(chunks),
+                "chunks": chunks if size <= max_chars else None,
+            }
+        ]
 
     def _rpc_fail_interrupted_documents(self, message: str) -> int:
         found = [d for d in self.tables["documents"] if d["status"] in ("pending", "processing")]
@@ -641,6 +689,10 @@ class FakeAI:
         self.sources = [1]
         self.file: ExcelContent | WordContent | None = None
         self.wants_pdf = False
+        self.wants = "answer"
+        self.points: list[Point] | None = None  # Si no se eligen, uno por fragmento.
+        self.related, self.overview = True, "Son dos contratos."
+        self.changes: list[Change] = []
         self.broken: Exception | None = None  # Falla después de escribir el texto.
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
@@ -669,16 +721,35 @@ class FakeAI:
     ) -> Answer:
         self.answered = question
         self.seen = fragments
-        if on_text and not self.file:
+        if on_text and not self.file and self.wants == "answer":
             for word in re.findall(r"\S+\s*", self.text):
                 on_text(word)
         if self.broken:
             raise self.broken
-        file_format = "none"
+        wants = self.wants
         if self.file:
-            file_format = "xlsx" if isinstance(self.file, ExcelContent) else "docx"
-            file_format = "pdf" if self.wants_pdf else file_format
-        return Answer(answer=self.text, sources=self.sources, file_format=file_format)
+            wants = "xlsx" if isinstance(self.file, ExcelContent) else "docx"
+            wants = "pdf" if self.wants_pdf else wants
+        return Answer(wants=wants, answer=self.text, sources=self.sources)
+
+    def summarize(self, fragments: list[dict]) -> Iterator[Point]:
+        self._maybe_fail()
+        self.seen = fragments
+        default = [Point(text=f"Punto {n}.", fragment=n) for n in range(1, len(fragments) + 1)]
+        yield from default if self.points is None else self.points
+        if self.broken:
+            raise self.broken
+
+    def compare(
+        self, first: list[dict], second: list[dict], *only_in_one: list[str]
+    ) -> Iterator[Overview | Change]:
+        self._maybe_fail()
+        self.seen = [*first, *second]
+        self.only_in_one = only_in_one
+        yield Overview(related=self.related, overview=self.overview)
+        yield from self.changes
+        if self.broken:
+            raise self.broken
 
     def build_file(
         self, request: str, fragments: list[dict], _file_format: str

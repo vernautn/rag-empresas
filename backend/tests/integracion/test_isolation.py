@@ -71,6 +71,12 @@ ROUTES = {
         "conversation_id": 404,
         "document_ids": 200,
     },
+    ("GET", COMPANY + "/readings"): {"company_id": 404},
+    ("POST", COMPANY + "/readings/stream"): {
+        "company_id": 404,
+        "conversation_id": 404,
+        "documents": 404,
+    },
     ("GET", COMPANY + "/usage"): {"company_id": 404},
     ("POST", "/invitations/{invitation_id}/accept"): {"invitation_id": 404},
     ("DELETE", "/invitations/{invitation_id}"): {"invitation_id": 204},
@@ -84,6 +90,7 @@ BODIES = {
     ("PATCH", COMPANY + "/members/{user_id}"): {"json": {"role": "admin"}},
     ("POST", COMPANY + "/questions"): {"json": {"question": "¿?"}},
     ("POST", COMPANY + "/questions/stream"): {"json": {"question": "¿?"}},
+    ("POST", COMPANY + "/readings/stream"): {"json": {"documents": []}},
     ("PATCH", CHAT): {"json": {"title": "Otro nombre"}},
     ("POST", COMPANY + "/conversations/search"): {"json": {"text": "precios"}},
 }
@@ -152,6 +159,7 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
         "user_ids": [member.id],
         "document_id": document,
         "document_ids": [document],
+        "documents": [{"document_id": document}],
         "replaces": document,
         "folder_id": world.folder(admin, company, "Privada", member),
         "conversation_id": exchange["conversation_id"],
@@ -163,6 +171,8 @@ def fill(world: World, ai: FakeAI, company: Company, admin: Person) -> dict[str,
 def missing(name: str) -> object:
     if name == "exchange_id":
         return 2**53
+    if name == "documents":
+        return [{"document_id": str(uuid4())}]
     return [str(uuid4())] if name.endswith("_ids") else str(uuid4())
 
 
@@ -173,6 +183,10 @@ def send(
     options = deepcopy(BODIES.get(route, {"params": {}}))
     fields = next(options[key] for key in ("json", "data", "params") if key in options)
     identifier = value[0] if isinstance(value, list) else value
+    if isinstance(identifier, dict):
+        identifier = identifier["document_id"]
+    if "documents" in fields:  # El propio: si no, fallaría por eso y no por lo ajeno.
+        fields["documents"] = ids["documents"]
     if "name" in fields:
         fields["name"] = f"{method} {identifier}"  # Dos carpetas no se pueden llamar igual.
     if f"{{{name}}}" in path:

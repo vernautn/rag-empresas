@@ -13,16 +13,16 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from supabase import Client, PostgrestAPIError
 
-from app.ai import AIDep, AIError, GeminiAI
+from app.ai import AIDep, AIError, GeminiAI, Tokens, counting_tokens
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
 from app.db import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION, connect
-from app.extraction import EXTENSIONS, detect_type, extract_pages, rejection_reason
+from app.extraction import EXTENSIONS, Reading, detect_type, extract_pages, rejection_reason
 from app.folders import visible_folders
 from app.limits import FILE_TOO_LARGE, MAX_FILE_BYTES, SlowRequest
 from app.pages import ExtractionError
 from app.sandbox import read_isolated
-from app.usage import quota, refund
+from app.usage import quota, record_tokens, refund
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos"])
@@ -416,12 +416,17 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
     """Guarda los fragmentos con su embedding. Siempre intenta dejar un estado final."""
     document_id = document["id"]
     ai_answered = False
+    tokens: list[Tokens] = []
+    unread_images = 0
 
     def ask_ai[T](method: Callable[..., T], *arguments: object) -> T:
         """Anota si la IA contestó algo: entonces el documento cuenta, falle lo que falle después."""
         nonlocal ai_answered
         try:
-            result = method(*arguments)
+            # Acá adentro, porque las páginas se leen en otros hilos.
+            with counting_tokens() as used:
+                tokens.append(used)
+                result = method(*arguments)
         except AIError as error:
             # Acá y no al final: se leen varias páginas a la vez, y sale el error de una sola.
             if error.counts:
@@ -429,6 +434,12 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             raise
         ai_answered = True
         return result
+
+    def read(content: bytes, mime_type: str) -> Reading:
+        nonlocal unread_images
+        reading = read_isolated(content, mime_type)
+        unread_images = reading.unread_images
+        return reading
 
     def set_status(status: str, error_message: str | None = None) -> bool:
         """Dice si lo cambió. No puede si lo borraron, ni si ya terminó: otro servidor arrancó
@@ -468,7 +479,7 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
         chunks = [
             (page.number, chunk)
             for page in extract_pages(
-                content, document["mime_type"], partial(ask_ai, ai.transcribe), read_isolated
+                content, document["mime_type"], partial(ask_ai, ai.transcribe), read
             )
             for chunk in split_page(page)
         ]
@@ -492,6 +503,9 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             supabase.table("document_chunks").insert(
                 rows[start : start + INSERT_BATCH]
             ).execute()
+        supabase.table("documents").update({"unread_images": unread_images}).eq(
+            "id", document_id
+        ).execute()
         # Si es una versión nueva, acá toma el lugar de la anterior.
         if not supabase.rpc("finish_reading", {"p_document_id": document_id}).execute().data:
             delete_chunks()
@@ -507,3 +521,5 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
         fail("Error interno al procesar el documento.")
         if current_status() != "ready":  # Lo está si solo se perdió la confirmación.
             delete_chunks()
+    finally:
+        record_tokens(supabase, document["company_id"], "document", tokens)

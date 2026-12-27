@@ -16,7 +16,7 @@ from app import documents
 from app.ai import GeminiAI, get_ai
 from app.main import app
 from tests.conftest import AUTH_A, COMPANY_A
-from tests.helpers import VECTOR, FakeAI, FakeSupabase, make_image
+from tests.helpers import VECTOR, FakeAI, FakeSupabase, make_image, make_response
 
 URL = f"/companies/{COMPANY_A}"
 LARGE = Image.new("RGB", (400, 200), "white")
@@ -29,8 +29,8 @@ SATURATED = errors.ClientError(429, {})
 DOWN = errors.ServerError(503, {})
 NO_ANSWER = httpx2.ReadTimeout("venció")  # Con esa librería se conecta la de Gemini.
 UNREACHABLE = httpx2.ConnectError("sin red")
-TRUNCATED = SimpleNamespace(text='{"text": "Ho')
-EMPTY = SimpleNamespace(text=None)
+TRUNCATED = make_response('{"text": "Ho')
+EMPTY = make_response(None)
 INCOMPLETE = SimpleNamespace(embeddings=[])
 
 
@@ -42,7 +42,7 @@ class Provider:
         self._before_failing = before_failing
 
     def generate_content(self, **_: object) -> SimpleNamespace:
-        return self._reply(SimpleNamespace(text='{"text": "Hola"}'))
+        return self._reply(make_response('{"text": "Hola"}'))
 
     def embed_content(self, *, contents: list, **_: object) -> SimpleNamespace:
         vector = SimpleNamespace(values=VECTOR)
@@ -151,7 +151,7 @@ def test_counts_what_was_answered_for_another_page(
         [page] = PdfReader(BytesIO(contents[0].inline_data.data)).pages
         if page.mediabox.width < 100:  # La primera.
             raise SATURATED
-        return SimpleNamespace(text=text)
+        return make_response(text)
 
     use(SimpleNamespace(generate_content=generate_content))
     upload(client, "a.pdf", TWO_SCANS)
