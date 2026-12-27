@@ -13,6 +13,7 @@ import {
 /** Lo que se puede elegir para ver, en el orden en que aparece. */
 const ACTIONS: Record<ActivityAction, string> = {
   document_uploaded: "Documentos subidos",
+  document_replaced: "Documentos reemplazados",
   document_moved: "Documentos movidos",
   document_deleted: "Documentos borrados",
   member_joined: "Personas que entraron",
@@ -227,6 +228,15 @@ function sentence(entry: ActivityEntry): ReactNode {
         <>
           subió {document}
           {entry.to_folder && ` a ${entry.to_folder}`}
+        </>
+      );
+    case "document_replaced":
+      return entry.previous_name === entry.document_name ? (
+        <>reemplazó {document} por una versión nueva</>
+      ) : (
+        <>
+          reemplazó <strong>{entry.previous_name}</strong> por{" "}
+          {document}
         </>
       );
     case "document_moved":

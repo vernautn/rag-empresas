@@ -95,6 +95,7 @@ def only_the_question(exchange: dict) -> dict:
         "sources": [],
         "file": None,
         "hidden": True,
+        "outdated": [],
     }
 
 
@@ -146,10 +147,13 @@ def test_the_ai_receives_only_the_other_exchanges(
     ai.text, ai.sources = "Abre a las 8", [2]
     public = ask(client, "¿Cuándo abre?")
     chat = public["conversation_id"]
-    ai.file = REPORT
-    secret = ask(client, "¿Cuánto cobra?", chat)
-    ai.file, ai.text, ai.sources = None, "No lo encontré", []
+    ai.text, ai.sources = "No lo encontré", []
     without_sources = ask(client, "¿Quién limpia?", chat)
+    ai.file, ai.text = REPORT, "Respuesta"
+    secret = ask(client, "¿Cuánto cobra?", chat)
+    # Repite el dato sin citarlo: también salió de ahí.
+    ai.file, ai.text = None, "El doble de 987654"
+    repeated = ask(client, "¿Y el doble?", chat)
 
     folder.lose()
     ai.seen, ai.sources = [], [1]
@@ -163,13 +167,13 @@ def test_the_ai_receives_only_the_other_exchanges(
     assert not [text for text in (*SECRETS, "cobra") if text in received]
     # Las demás del mismo chat se siguen viendo.
     shown = reopen(client, chat)
-    assert shown[1] == only_the_question(secret)
-    for index, exchange in ((0, public), (2, without_sources)):
+    assert shown[2:4] == [only_the_question(secret), only_the_question(repeated)]
+    for index, exchange in ((0, public), (1, without_sources)):
         assert shown[index] | {"conversation_id": chat} == exchange
 
     folder.recover()
     ask(client, "¿Y ella?", chat)
-    assert ai.history[1] == {
+    assert ai.history[2] == {
         "question": "¿Cuánto cobra?",
         "answer": SALARY,
         "file": "Informe de Marta.docx",

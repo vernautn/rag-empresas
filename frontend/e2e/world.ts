@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { test as base, expect } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-import { API, MAILBOX, sql, testKeys } from "./environment";
+import { API, BACKEND, MAILBOX, PYTHON, sql, testKeys } from "./environment";
 
 export const PRICES = {
   name: "Lista de precios.csv",
@@ -78,6 +79,26 @@ export class World {
     await documents.eq("company_id", await this.companyId()).throwOnError();
   }
 
+  /** Como si la API se hubiera cortado mientras leía una versión nueva de cada documento. */
+  async interruptReplacement() {
+    sql(`insert into public.documents
+      (company_id, uploaded_by, filename, mime_type, size_bytes, storage_path, status, replaces)
+      select company_id, uploaded_by, filename, mime_type, size_bytes, storage_path || '.nuevo',
+        'processing', id
+      from public.documents where company_id = '${await this.companyId()}'`);
+  }
+
+  /** Pasa sus documentos a una carpeta nueva, que ven solo los administradores. */
+  async hideDocuments(folder: string) {
+    const company = await this.companyId();
+    sql(`with folder as (
+        insert into public.folders (company_id, name, restricted)
+        values ('${company}', '${folder}', true) returning id
+      )
+      update public.documents set folder_id = folder.id from folder
+      where company_id = '${company}'`);
+  }
+
   private async companyId(): Promise<string> {
     const companies = this.admin.from("companies").select("id").eq("name", this.company);
     return (await companies.single().throwOnError()).data.id;
@@ -104,6 +125,13 @@ export class World {
     }
     await fetch(`${MAILBOX}/api/v1/search?query=${tag}`, { method: "DELETE" });
   }
+}
+
+/** Lo que hace la API al arrancar, sin apagar la que usan las demás pruebas. */
+export function startUp() {
+  const code = "from app.documents import fail_interrupted; fail_interrupted()";
+  const env = { ...process.env, APP_ENV: "pruebas" };
+  execFileSync(PYTHON, ["-c", code], { cwd: BACKEND, env });
 }
 
 function connect() {

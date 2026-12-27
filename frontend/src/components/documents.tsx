@@ -184,7 +184,10 @@ export function Documents(props: Props) {
               document={document}
               folders={folders}
               showFolder={!folder}
+              uploading={Boolean(uploading)}
               onMove={(target) => move(document.id, target)}
+              onReplace={(file) => store.replace(document.id, file)}
+              onDismiss={() => store.dismissReplacement(document.id)}
               onRemove={() => onRemove(document.id)}
             />
           ))}

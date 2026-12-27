@@ -292,6 +292,7 @@ def test_losing_access_hides_what_was_answered(
             "sources": [],
             "file": None,
             "hidden": True,
+            "outdated": [],
         },
     ]
     assert files(exchange["id"]) == files(2**53)

@@ -189,7 +189,7 @@ class World:
             name: f"select t from public.{name} t where company_id = %s" for (name,) in tables
         }
         queries["companies"] = "select t from public.companies t where id = %s"
-        for name in ("exchanges", "sources", "files"):
+        for name in ("exchanges", "sources", "files", "documents"):
             table = "conversation_exchanges" if name == "exchanges" else f"exchange_{name}"
             key = "id" if name == "exchanges" else "exchange_id"
             queries[table] = (

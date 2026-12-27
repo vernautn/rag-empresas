@@ -66,8 +66,8 @@ export function useConversations(companyId: string) {
   }, [refresh]);
 
   /**
-   * Trae los mensajes de una conversación guardada. Si ya estaban, actualiza cuáles puede ver:
-   * otra persona pudo haber cambiado quiénes ven una carpeta.
+   * Trae los mensajes de una conversación guardada. Si ya estaban, actualiza cuáles puede ver y
+   * cuáles quedaron viejos: otra persona pudo cambiar una carpeta o reemplazar un documento.
    */
   async function load(key: string) {
     const id = conversations.find((item) => item.key === key)?.id;
@@ -82,7 +82,7 @@ export function useConversations(companyId: string) {
       change(key, (item) => ({
         ...item,
         exchanges: item.exchanges
-          ? updateHidden(item.exchanges, saved)
+          ? updateAnswers(item.exchanges, saved)
           : saved.map((exchange) => ({
               key: `saved-${exchange.id}`,
               id: exchange.id,
@@ -174,20 +174,27 @@ export function useConversations(companyId: string) {
   };
 }
 
-const toAnswer = ({ answer, sources, file, hidden }: SavedExchange): Answer => ({
+const toAnswer = ({ answer, sources, file, hidden, outdated }: SavedExchange): Answer => ({
   answer,
   sources,
   file,
   hidden,
+  outdated,
 });
 
 /** Las que siguen igual no se tocan: lo abierto al costado se reconoce por ser el mismo objeto. */
-function updateHidden(exchanges: Exchange[], saved: SavedExchange[]): Exchange[] {
+function updateAnswers(exchanges: Exchange[], saved: SavedExchange[]): Exchange[] {
   return exchanges.map((exchange) => {
     const found = saved.find(({ id }) => id === exchange.id);
-    return found && found.hidden !== exchange.answer?.hidden
-      ? { ...exchange, answer: toAnswer(found) }
-      : exchange;
+    const { answer } = exchange;
+    if (!found || !answer) return exchange;
+    if (found.hidden !== answer.hidden) return { ...exchange, answer: toAnswer(found) };
+    if (String(found.outdated) === String(answer.outdated)) return exchange;
+    // Las fuentes de la versión anterior ya no están. El archivo que armó, sí.
+    const kept = answer.sources.filter((source) =>
+      found.sources.some(({ document_id }) => document_id === source.document_id),
+    );
+    return { ...exchange, answer: { ...answer, sources: kept, outdated: found.outdated } };
   });
 }
 

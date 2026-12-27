@@ -1,3 +1,4 @@
+import re
 from typing import Annotated
 from uuid import UUID
 
@@ -9,13 +10,13 @@ from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.conversations import (
     HIDDEN,
-    SOURCE_FOLDERS,
     Exchange,
+    exchange_states,
     file_link,
-    hidden_exchanges,
     require_conversation,
 )
 from app.db import FOREIGN_KEY_VIOLATION
+from app.documents import current_documents
 from app.file_requests import create_file
 from app.limits import SlowRequest
 from app.usage import quota, refund
@@ -24,6 +25,9 @@ router = APIRouter(prefix="/companies/{company_id}/questions", tags=["preguntas"
 
 MATCH_COUNT = 8
 HISTORY_COUNT = 6
+# En lugar de la respuesta que usó una versión anterior: así "¿y ahora?" se entiende, pero la IA no
+# repite un dato viejo.
+OUTDATED = "(Esta respuesta ya no vale: usó un documento que después se reemplazó.)"
 
 
 class Question(BaseModel):
@@ -62,16 +66,20 @@ def _answer(
     """None si el chat ya no existe."""
     question = body.question.replace("\x00", "")
     document_ids = body.document_ids and [str(id) for id in body.document_ids]
-    history = (
+    history, used = (
         _recent_exchanges(supabase, membership, body.conversation_id)
         if body.conversation_id
-        else []
+        else ([], set())
     )
     file = None
 
     # "¿Y a quién?" no sirve para buscar: primero se completa con lo que se venía hablando.
     full_question = ai.complete_question(question, history) if history else question
+    # Lo que ya se habló llega a la respuesta solo por ahí: si se entendía sola, no trajo nada.
+    if _words(full_question) == _words(question):
+        used = set()
     embedding = ai.embed_query(full_question)
+    document_ids = current_documents(supabase, membership, document_ids)
     fragments = (
         supabase.rpc(
             "search_chunks",
@@ -93,6 +101,7 @@ def _answer(
             # El modelo podría citar un número repetido o inexistente.
             numbers = dict.fromkeys(result.sources)
             sources = [fragments[n - 1] for n in numbers if 1 <= n <= len(fragments)]
+            used |= {source["document_id"] for source in sources}
         else:
             with quota(supabase, membership.company_id, "files"):
                 created = create_file(
@@ -105,6 +114,7 @@ def _answer(
                     document_ids,
                 )
             answer, sources, file = created.answer, created.sources, created.file
+            used |= created.document_ids
             if file is None:
                 refund(supabase, membership.company_id, "files")
     else:
@@ -125,6 +135,7 @@ def _answer(
                 "p_question": question,
                 "p_answer": answer.replace("\x00", ""),
                 "p_chunk_ids": [source["chunk_id"] for source in sources],
+                "p_document_ids": sorted(used),
             },
         )
         .execute()
@@ -135,6 +146,7 @@ def _answer(
     exchange_id, conversation_id = saved[0]["exchange_id"], saved[0]["conversation_id"]
     if document_ids or body.conversation_id:
         # Al volver a abrir el chat, sigue con los mismos documentos.
+        document_ids = current_documents(supabase, membership, document_ids)
         supabase.table("conversations").update({"document_ids": document_ids}).eq(
             "id", conversation_id
         ).execute()
@@ -160,43 +172,41 @@ def _answer(
         "file": file
         and file_link(membership, conversation_id, exchange_id, file.filename),
     }
-    # Armar un archivo puede tardar dos minutos: en ese tiempo pudo perder el acceso.
-    stored = (
-        supabase.table("conversation_exchanges")
-        .select(SOURCE_FOLDERS)
-        .eq("id", exchange_id)
-        .execute()
-        .data
-    )
-    if not stored:
+    # Armar un archivo puede tardar dos minutos: en ese tiempo pudo perder el acceso, o pudieron
+    # reemplazar algo de lo que usó.
+    state = exchange_states(supabase, membership, [exchange_id]).get(exchange_id)
+    if state is None:
         return None
-    # Si falta una fuente es porque se borró su documento: ya no se sabe si lo podía ver.
-    unknown = len(stored[0]["exchange_sources"]) < len(sources)
-    if unknown or hidden_exchanges(supabase, membership, stored):
-        return exchange | HIDDEN
-    return exchange
+    return exchange | (HIDDEN if state.hidden else {"outdated": state.outdated})
 
 
 def _recent_exchanges(
     supabase: Client, membership: Membership, conversation_id: UUID
-) -> list[dict]:
+) -> tuple[list[dict], set[str]]:
+    """Lo último que se habló, y los documentos de donde salió."""
     rows = (
         supabase.table("conversation_exchanges")
-        .select(f"question, answer, exchange_files(name), {SOURCE_FOLDERS}")
+        .select("id, question, answer, exchange_files(name), exchange_documents(document_id)")
         .eq("conversation_id", str(conversation_id))
         .order("id", desc=True)
         .limit(HISTORY_COUNT)
         .execute()
         .data
     )
-    # La IA podría repetir en otra respuesta lo que esa persona ya no puede ver.
-    hidden = hidden_exchanges(supabase, membership, rows)
-    return [
-        {
-            "question": row["question"],
-            "answer": row["answer"],
-            "file": row["exchange_files"] and row["exchange_files"]["name"],
-        }
-        for row in reversed(rows)
-        if row["id"] not in hidden
-    ]
+    states = exchange_states(supabase, membership, [row["id"] for row in rows])
+    history, used = [], set()
+    for row in reversed(rows):
+        state = states.get(row["id"])
+        # La IA podría repetir en otra respuesta lo que esa persona ya no puede ver.
+        if state is None or state.hidden:
+            continue
+        answer, file = OUTDATED, None
+        if not state.outdated:
+            answer, file = row["answer"], row["exchange_files"] and row["exchange_files"]["name"]
+            used |= {document["document_id"] for document in row["exchange_documents"]}
+        history.append({"question": row["question"], "answer": answer, "file": file})
+    return history, used
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())

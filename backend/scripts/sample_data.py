@@ -1,5 +1,6 @@
 """Datos inventados del entorno de pruebas. Es el único lugar con las contraseñas de prueba."""
 
+from hashlib import sha256
 from io import BytesIO
 
 import psycopg
@@ -145,6 +146,8 @@ def _load_document(
         "storage_path": f"{company_id}/{document_id}.{EXTENSIONS[mime_type]}",
         "created_at": f"2026-12-01T12:0{number}:00Z",
         "status": "pending",
+        "content_hash": sha256(content).hexdigest(),
+        "replaces": None,
     }
     columns, values = ", ".join(document), ", ".join(["%s"] * len(document))
     sql.execute(

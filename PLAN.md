@@ -190,27 +190,33 @@ Punta a punta:
 
 Al subir se busca un documento con el **mismo nombre** (sin distinguir mayúsculas) o con el **mismo contenido**. Además, cada documento tiene un botón **Reemplazar**, porque "Precios enero.xlsx" y "Precios febrero.xlsx" no se llaman igual y son el mismo documento.
 
-- [ ] **T2.1 Detectar repetidos**
+- [x] **T2.1 Detectar repetidos**
   1. Mismo nombre: pregunta **Reemplazar**, **Guardar los dos** o **Cancelar**. No se sube nada hasta elegir, y no se descuenta cupo.
   2. Contenido idéntico: avisa que ya está subido y no gasta IA.
   3. Si el repetido está en una carpeta que esa persona no ve, **no se le dice nada**: se sube como uno nuevo.
   4. Si lo ve pero no lo puede reemplazar (D6), solo aparecen "Guardar los dos" y "Cancelar", con el motivo.
   5. Al subir varios a la vez, se puede aplicar la misma respuesta a todos.
   6. Lo comprueba el servidor, no solo la web.
-- [ ] **T2.2 Cambiar una versión por otra**
+  - De los documentos subidos antes de este cambio no hay huella del contenido: se detectan por el nombre, no por ser idénticos.
+- [x] **T2.2 Cambiar una versión por otra**
   1. Mientras se lee la nueva, el chat responde con la vieja. Nunca con las dos ni con ninguna.
   2. Al terminar, en una sola transacción: queda la nueva en la misma carpeta, se borran los fragmentos de la vieja, los chats que la tenían elegida pasan a la nueva y se anota en el registro.
   3. Si falla la lectura, la IA, el guardado o el servidor, **queda la vieja intacta** y se muestra "No se pudo reemplazar: (motivo). Sigue la versión anterior".
   4. Dos personas que reemplazan el mismo documento a la vez: la segunda recibe un aviso y no se pierde nada.
   5. Si se borra o se mueve a otra carpeta mientras se lee la nueva: borrado cancela el reemplazo; movido, la nueva va a la carpeta actual. Nunca termina en una más abierta.
   6. El archivo viejo se borra después del cambio. Si ese borrado falla, se reintenta.
-- [ ] **T2.3 Que el chat olvide la versión vieja**
+  - Quien reemplaza un documento ajeno (un administrador) no se queda con él: lo sigue manejando quien lo subió.
+  - **Al pasar a producción**, esta migración y la API nueva también van juntas.
+- [x] **T2.3 Que el chat olvide la versión vieja**
   1. Cada respuesta guarda **todos** los documentos que usó, no solo las 12 fuentes que se muestran. También los de las respuestas anteriores que se le mandaron a la IA ("¿y el doble?" repite un dato sin citarlo) y los que solo se nombran en el aviso de "no pude leer completos".
   2. Las respuestas que usaron la vieja muestran "Usó una versión anterior de (nombre)" y **no se le mandan más a la IA** como contexto.
   3. Los archivos ya armados con la vieja llevan el mismo aviso.
   4. Una pregunta que estaba en curso durante el cambio queda marcada igual.
   5. Lo que T0.6 oculta por perder el acceso a una carpeta pasa a mirar todos los documentos usados, también los que después se borraron. Hoy, sacarle una carpeta a alguien y después borrar el documento le vuelve a mostrar la respuesta.
-- [ ] **T2.4 Pantallas**: el aviso, el botón, el progreso y el error, también en celular y con teclado.
+  - Los documentos de las respuestas anteriores cuentan solo si la pregunta se completó con lo que se venía hablando, que es el único camino por el que pasan. Si no, reemplazar uno marcaría todo lo que se preguntó después en ese chat.
+  - De las respuestas anteriores a este cambio solo se conocen las fuentes que se guardaron.
+  - Si además se borra la carpeta privada, lo que se respondió con lo de ahí queda solo para los administradores.
+- [x] **T2.4 Pantallas**: el aviso, el botón, el progreso y el error, también en celular y con teclado.
 
 Punta a punta:
 

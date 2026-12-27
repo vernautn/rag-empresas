@@ -1,6 +1,6 @@
 "use client";
 
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useEffect, useEffectEvent, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Company, GeneratedFile, Source } from "@/lib/api";
 import { useConversations } from "@/lib/use-conversations";
@@ -10,6 +10,7 @@ import { Activity } from "./activity";
 import type { User } from "./app";
 import { Chat } from "./chat";
 import { Documents } from "./documents";
+import { DuplicateDialog } from "./duplicate-dialog";
 import { FilePanel } from "./file-panel";
 import { HiddenPanel } from "./hidden-panel";
 import { Icon } from "./icons";
@@ -52,18 +53,25 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
   const [dragging, setDragging] = useState(false);
 
   const conversation = chats.conversations.find(({ key }) => key === activeKey);
-  // Uno que se borró, o que ya no se puede ver, deja de contar.
-  const scope = (conversation?.documentIds ?? newScope).filter((chosen) =>
-    store.documents?.some(({ id }) => id === chosen),
+  // Uno que se borró, o que ya no se puede ver, deja de contar. De uno reemplazado, el de hoy.
+  const chosen = (conversation?.documentIds ?? newScope).flatMap((id) => store.find(id)?.id ?? []);
+  const scope = [...new Set(chosen)];
+  /** La respuesta de lo que está abierto al costado. No está si se ocultó o se reemplazó. */
+  const shownFrom = conversation?.exchanges?.find(({ answer }) =>
+    [answer?.file, ...(answer?.sources ?? [])].includes(shown),
   );
-  /** Lo que está abierto al costado es de una respuesta que se ocultó. */
-  const lost =
-    shown &&
-    conversation?.exchanges?.every(
-      ({ answer }) => ![answer?.file, ...(answer?.sources ?? [])].includes(shown),
-    );
+  const lost = shown && conversation?.exchanges && !shownFrom;
   const folder =
     view === "documents" ? foldersStore.folders.find(({ id }) => id === folderId) : undefined;
+
+  // Al terminar de reemplazarse uno, lo que ya se respondió con el anterior lleva un aviso.
+  const replaced = store.documents?.flatMap(({ previous_ids }) => previous_ids).length;
+  const onReplaced = useEffectEvent(() => {
+    if (activeKey) void chats.load(activeKey);
+  });
+  useEffect(() => {
+    if (replaced) onReplaced();
+  }, [replaced]);
 
   function show(next: Shown) {
     setShown(next);
@@ -142,6 +150,13 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
   return (
     <div className="flex h-dvh">
+      {store.question && (
+        <DuplicateDialog
+          // Con dos preguntas seguidas del mismo documento, igual empieza de cero.
+          key={store.question.key}
+          question={store.question}
+        />
+      )}
       <button
         type="button"
         aria-label="Cerrar barra lateral"
@@ -256,10 +271,17 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
       {shown &&
         (lost ? (
-          <HiddenPanel onClose={closePanel} />
+          <HiddenPanel
+            replaced={
+              "document_id" in shown &&
+              Boolean(store.find(shown.document_id)?.previous_ids.includes(shown.document_id))
+            }
+            onClose={closePanel}
+          />
         ) : "path" in shown ? (
           <FilePanel
             file={shown}
+            outdated={shownFrom?.answer?.outdated ?? []}
             onError={async () => {
               if (activeKey) await chats.load(activeKey);
             }}

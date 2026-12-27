@@ -5,6 +5,7 @@ import { type CompanyDocument, errorMessage, type Folder } from "@/lib/api";
 import { STATUS } from "@/lib/use-documents";
 import { ConfirmButton } from "./confirm-button";
 import { Icon } from "./icons";
+import { UploadButton } from "./upload-button";
 
 const STATUS_STYLE = {
   pending: "bg-wait-soft text-wait",
@@ -18,20 +19,36 @@ type Props = {
   folders: Folder[];
   /** En la lista de todos, dice en qué carpeta está. */
   showFolder: boolean;
+  uploading: boolean;
   onMove: (folderId: string | null) => Promise<void>;
+  onReplace: (file: File) => Promise<void>;
+  /** Saca el aviso de que no se pudo reemplazar. */
+  onDismiss: () => Promise<void>;
   onRemove: () => Promise<void>;
 };
 
-export function DocumentRow({ document, folders, showFolder, onMove, onRemove }: Props) {
-  const { filename, status, error_message, can_delete, folder_id } = document;
+const ACTION =
+  "rounded-full px-3 py-1.5 text-sm font-medium text-faded transition-colors enabled:hover:bg-soft enabled:hover:text-ink disabled:opacity-50";
+
+export function DocumentRow(props: Props) {
+  const { document, folders, showFolder, uploading, onMove, onReplace, onDismiss, onRemove } =
+    props;
+  const { filename, status, error_message, can_delete, folder_id, replacement } = document;
   const [moving, setMoving] = useState(false);
+  const [error, setError] = useState<string>();
+  const replacing = Boolean(replacement && replacement.status !== "failed");
   const folder = folders.find(({ id }) => id === folder_id);
+
+  const attempt = (action: () => Promise<void>) => {
+    setError(undefined);
+    action().catch((cause) => setError(errorMessage(cause)));
+  };
 
   return (
     <li className="py-4">
-      <div className="flex items-center gap-4">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1 basis-52">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-1 basis-60 items-center gap-4">
+          <div className="min-w-0 flex-1">
             <p className="truncate font-semibold" title={filename}>
               {filename}
             </p>
@@ -43,19 +60,30 @@ export function DocumentRow({ document, folders, showFolder, onMove, onRemove }:
             )}
             {error_message && <p className="mt-0.5 text-sm text-fault">{error_message}</p>}
           </div>
-          <span className={`rounded-full px-3 py-1 text-sm font-semibold ${STATUS_STYLE[status]}`}>
-            {STATUS[status]}
+          <span
+            className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${STATUS_STYLE[replacing ? "processing" : status]}`}
+          >
+            {replacing ? "Reemplazando…" : STATUS[status]}
           </span>
         </div>
         {can_delete && (
-          <div className="flex shrink-0 flex-wrap justify-end">
+          <div className="ml-auto flex shrink-0 flex-wrap justify-end">
+            <UploadButton
+              label={`Reemplazar ${filename}`}
+              single={`Elegir la versión nueva de ${filename}`}
+              disabled={uploading || replacing}
+              onFiles={([file]) => file && attempt(() => onReplace(file))}
+              className={ACTION}
+            >
+              Reemplazar
+            </UploadButton>
             {folders.length > 0 && (
               <button
                 type="button"
                 aria-label={`Mover ${filename}`}
                 aria-expanded={moving}
                 onClick={() => setMoving(!moving)}
-                className="rounded-full px-3 py-1.5 text-sm font-medium text-faded transition-colors hover:bg-soft hover:text-ink"
+                className={ACTION}
               >
                 Mover
               </button>
@@ -63,6 +91,24 @@ export function DocumentRow({ document, folders, showFolder, onMove, onRemove }:
             <ConfirmButton action="Borrar" subject={filename} onConfirm={onRemove} />
           </div>
         )}
+      </div>
+      <div aria-live="polite" className="text-sm break-words">
+        {replacement && replacing && (
+          <p className="mt-1 text-faded">
+            Leyendo {replacement.filename}. Hasta que termine, sigue la versión anterior.
+          </p>
+        )}
+        {replacement?.status === "failed" && (
+          <p className="mt-2 rounded-control bg-fault-soft px-3 py-2 text-fault">
+            {replacementError(document)}{" "}
+            {can_delete && (
+              <button type="button" onClick={() => attempt(onDismiss)} className="link">
+                Entendido
+              </button>
+            )}
+          </p>
+        )}
+        {error && <p className="mt-1 text-fault">{error}</p>}
       </div>
       {moving && (
         <MoveForm
@@ -74,6 +120,13 @@ export function DocumentRow({ document, folders, showFolder, onMove, onRemove }:
       )}
     </li>
   );
+}
+
+/** El motivo ya termina en punto, salvo los más cortos. */
+export function replacementError({ replacement, status }: CompanyDocument): string {
+  const reason = replacement?.error_message?.replace(/\.$/, "") ?? "Algo falló";
+  // Si el anterior tampoco se había podido leer, no hay nada que siga valiendo.
+  return `No se pudo reemplazar: ${reason}.${status === "failed" ? "" : " Sigue la versión anterior."}`;
 }
 
 type MoveProps = {

@@ -85,6 +85,14 @@ class FakeQuery:
         self.excluded.append((column, value))
         return self
 
+    def is_(self, column: str, value: str) -> "FakeQuery":
+        assert value == "null"
+        return self.eq(column, None)
+
+    @property
+    def not_(self) -> SimpleNamespace:
+        return SimpleNamespace(is_=lambda column, _null: self.neq(column, None))
+
     def in_(self, column: str, values: list) -> "FakeQuery":
         self.allowed = (column, values)
         return self
@@ -118,8 +126,17 @@ class FakeQuery:
                     "status": "uploading",
                     "error_message": None,
                     "created_at": datetime.now(UTC).isoformat(),
+                    "content_hash": None,
+                    "replaces": None,
+                    "previous_ids": [],
                 }
                 new = [defaults | row for row in new]
+                for row in new:
+                    replaced = row["replaces"]
+                    if replaced and any(d["replaces"] == replaced for d in rows):
+                        raise PostgrestAPIError({"code": "23505", "message": "repetida"})
+                    if replaced and not any(d["id"] == replaced for d in rows):
+                        raise PostgrestAPIError({"code": "23503", "message": "sin documento"})
             if self.name == "company_invitations":
                 invited = {(row["company_id"], row["email"]) for row in rows}
                 if any((row["company_id"], row["email"]) in invited for row in new):
@@ -189,6 +206,8 @@ class FakeSupabase:
             "conversation_exchanges": [],
             "exchange_files": [],
             "folders": [],
+            "past_documents": [],
+            "files_to_delete": [],
         }
         self.quotas = {"questions": 500, "files": 50, "documents": 200}
         self.used = {"questions": 0, "files": 0, "documents": 0}
@@ -329,7 +348,127 @@ class FakeSupabase:
         return [
             d
             for d in self.tables["documents"]
-            if (d["id"], d["company_id"]) == (document_id, company_id) and d["status"] != "uploading"
+            if (d["id"], d["company_id"]) == (document_id, company_id)
+            and d["status"] != "uploading"
+            and d["replaces"] is None
+        ]
+
+    def _rpc_find_duplicate(
+        self,
+        company_id: str,
+        user_id: str,
+        filename: str,
+        content_hash: str,
+        same_name: bool,
+        folder_id: str | None,
+    ) -> list[dict]:
+        names = {f["id"]: f["name"] for f in self._rpc_visible_folders(company_id, user_id)}
+        found = [
+            {
+                "id": d["id"],
+                "filename": d["filename"],
+                "folder_name": names.get(d["folder_id"]),
+                "uploaded_by": d["uploaded_by"],
+                "same_content": d["content_hash"] == content_hash and d["status"] != "failed",
+            }
+            for d in self.tables["documents"]
+            if d["company_id"] == company_id
+            and d["replaces"] is None
+            and d["status"] != "uploading"
+            and (d["folder_id"] is None or d["folder_id"] in names)
+        ]
+        found = [
+            d
+            for d in found
+            if d["same_content"]
+            or (same_name and d["filename"].casefold() == filename.casefold())
+        ]
+        return sorted(found, key=lambda d: not d["same_content"])[:1]
+
+    def _rpc_finish_reading(self, document_id: str) -> bool:
+        if ("documents", "swap") in self.failures:
+            raise RuntimeError("falla simulada")
+        documents = {d["id"]: d for d in self.tables["documents"]}
+        new = documents.get(document_id)
+        if new is None or new["status"] != "processing":
+            return False
+        changes = {"status": "ready", "error_message": None}
+        if new["replaces"]:
+            old = documents[new["replaces"]]
+            self._remember(old, replaced_by=new["id"])
+            for past in self.tables["past_documents"]:
+                if past["replaced_by"] == old["id"]:
+                    past["replaced_by"] = new["id"]
+            for chat in self.tables["conversations"]:
+                chosen = chat["document_ids"] or []
+                if old["id"] in chosen:
+                    chat["document_ids"] = [new["id"] if i == old["id"] else i for i in chosen]
+            changes |= {
+                "replaces": None,
+                "previous_ids": [*old["previous_ids"], old["id"]],
+                "folder_id": old["folder_id"],
+                "uploaded_by": old["uploaded_by"],
+            }
+            self._drop(old)
+            self.tables["files_to_delete"].append({"storage_path": old["storage_path"]})
+        new.update(changes)
+        return True
+
+    def _rpc_discard_replacement(self, company_id: str, document_id: str) -> bool:
+        for d in self.tables["documents"]:
+            if (d["replaces"], d["status"]) == (document_id, "failed"):
+                self._drop(d)
+                self.tables["files_to_delete"].append({"storage_path": d["storage_path"]})
+                return True
+        return False
+
+    def _remember(self, document: dict, replaced_by: str | None = None) -> None:
+        kept = {key: document[key] for key in ("id", "company_id", "filename", "folder_id")}
+        self.tables["past_documents"].append(kept | {"replaced_by": replaced_by})
+
+    def _drop(self, document: dict) -> None:
+        """Con lo que la base borra en cascada."""
+        id = document["id"]
+        for name, column in (("documents", "id"), ("document_chunks", "document_id")):
+            self.tables[name] = [r for r in self.tables[name] if r[column] != id]
+        for exchange in self.tables["conversation_exchanges"]:
+            exchange["exchange_sources"] = [
+                source
+                for source in exchange["exchange_sources"]
+                if source["document_chunks"]["document_id"] != id
+            ]
+
+    def _rpc_current_documents(self, company_id: str, document_ids: list[str]) -> list[str]:
+        past = {p["id"]: p["replaced_by"] for p in self.tables["past_documents"]}
+        return list(dict.fromkeys(past.get(id) or id for id in document_ids))
+
+    def _rpc_exchange_state(
+        self, company_id: str, user_id: str, exchange_ids: list[int]
+    ) -> list[dict]:
+        folders = {f["id"] for f in self._rpc_visible_folders(company_id, user_id)}
+        is_admin = any(
+            m["role"] == "admin"
+            for m in self.tables["company_members"]
+            if (m["company_id"], m["user_id"]) == (company_id, user_id)
+        )
+        current = {d["id"]: d for d in self.tables["documents"]}
+        past = {p["id"]: p for p in self.tables["past_documents"]}
+
+        def sees(id: str) -> bool:
+            successor = past.get(id, {}).get("replaced_by")
+            document = current.get(id) or current.get(successor) or past.get(id)
+            return document is not None and document["folder_id"] in {None, *folders}
+
+        return [
+            {
+                "exchange_id": e["id"],
+                "hidden": not is_admin and not all(map(sees, e["document_ids"])),
+                "outdated": sorted(
+                    {past[i]["filename"] for i in e["document_ids"] if i in past and past[i]["replaced_by"]}
+                ),
+            }
+            for e in self.tables["conversation_exchanges"]
+            if e["id"] in exchange_ids
         ]
 
     def _rpc_finish_upload(self, document_id: str) -> bool:
@@ -363,7 +502,15 @@ class FakeSupabase:
 
     def _rpc_delete_document(self, company_id: str, document_id: str, actor_id: str) -> bool:
         found = self._own(company_id, document_id)
-        self.tables["documents"] = [d for d in self.tables["documents"] if d not in found]
+        for document in found:
+            for draft in [d for d in self.tables["documents"] if d["replaces"] == document_id]:
+                self._drop(draft)
+                self.tables["files_to_delete"].append({"storage_path": draft["storage_path"]})
+            self._remember(document)
+            for past in self.tables["past_documents"]:
+                if past["replaced_by"] == document_id:
+                    past["folder_id"] = document["folder_id"]
+            self._drop(document)
         return bool(found)
 
     def _rpc_set_member_role(
@@ -431,6 +578,8 @@ class FakeSupabase:
                 "conversation_id": conversation_id,
                 "question": params["p_question"],
                 "answer": params["p_answer"],
+                "document_ids": params["p_document_ids"],
+                "exchange_documents": [{"document_id": i} for i in params["p_document_ids"]],
                 "exchange_sources": [
                     {
                         "position": position,

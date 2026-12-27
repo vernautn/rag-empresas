@@ -6,6 +6,7 @@ import type { Exchange as ExchangeData } from "@/lib/use-conversations";
 import { FileCard } from "./file-card";
 import { HIDDEN_NOTICE } from "./hidden-panel";
 import { Icon } from "./icons";
+import { OutdatedNotice } from "./outdated-notice";
 import type { Shown } from "./workspace";
 
 /** Las palabras aparecen de a una, pero una respuesta larga no tarda más que esto. */
@@ -58,6 +59,11 @@ export function Exchange(props: Props) {
         )}
         {answer && !answer.hidden && (
           <>
+            {answer.outdated.length > 0 && (
+              <div className="mb-3">
+                <OutdatedNotice names={answer.outdated} />
+              </div>
+            )}
             <p className="leading-7 break-words whitespace-pre-line">
               {live
                 ? words.map((word, index) => (

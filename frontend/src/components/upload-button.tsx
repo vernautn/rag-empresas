@@ -8,20 +8,22 @@ type Props = {
   label: string;
   className: string;
   disabled: boolean;
+  /** Para elegir uno solo: cómo se llama el selector para lectores de pantalla. */
+  single?: string;
   onFiles: (files: File[]) => void;
   children: ReactNode;
 };
 
-export function UploadButton({ label, className, disabled, onFiles, children }: Props) {
+export function UploadButton({ label, className, disabled, single, onFiles, children }: Props) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <input
         ref={input}
         type="file"
-        multiple
+        multiple={!single}
         accept={ACCEPT}
-        aria-label="Elegir documentos"
+        aria-label={single ?? "Elegir documentos"}
         className="hidden"
         onChange={(event) => {
           onFiles([...(event.target.files ?? [])]);

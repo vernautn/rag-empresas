@@ -254,8 +254,9 @@ def test_the_server_is_killed_while_it_reads(world: World, tmp_path: Path) -> No
     url = f"{company.url}/documents"
     world.use(company, "documents", 5)
 
-    def upload(api: httpx.Client) -> str:
-        response = api.post(url, files={"file": ("a.txt", b"Hola")}, headers=ana.headers)
+    def upload(api: httpx.Client, name: str, **data: str) -> str:
+        files = {"file": (name, name.encode())}
+        response = api.post(url, files=files, data=data, headers=ana.headers)
         assert response.status_code == 202, response.text
         return response.json()["id"]
 
@@ -264,7 +265,7 @@ def test_the_server_is_killed_while_it_reads(world: World, tmp_path: Path) -> No
 
     log = tmp_path / "cortada.log"
     with running(log, "-c", STUCK_API) as api:
-        documents = [upload(api) for _ in range(3)]
+        documents = [upload(api, name) for name in ("a.txt", "b.txt", "c.txt")]
         # Lee dos por empresa: el tercero espera su turno.
         assert wait_until(lambda: log.read_bytes().count(b"LEYENDO") == 2, seconds=60)
         assert statuses(api) == ["pending", "processing", "processing"]
@@ -278,12 +279,11 @@ def test_the_server_is_killed_while_it_reads(world: World, tmp_path: Path) -> No
             assert document["can_delete"]
         assert world.used(company, "documents") == 5
 
-        # Hace lo que dice el mensaje.
-        for document in documents:
-            assert api.delete(f"{url}/{document}", headers=ana.headers).status_code == 204
-        upload(api)
-        assert wait_until(lambda: statuses(api) == ["ready"], seconds=60)
-        assert world.used(company, "documents") == 6
+        # Hace lo que dice el mensaje. La web ofrece reemplazarlo, porque se llama igual.
+        for document in listed:
+            upload(api, document["filename"], replaces=document["id"])
+        assert wait_until(lambda: statuses(api) == ["ready"] * 3, seconds=60)
+        assert world.used(company, "documents") == 8
 
 
 def test_it_can_be_deleted_even_if_its_file_was_never_saved(

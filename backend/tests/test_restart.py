@@ -51,7 +51,7 @@ def test_what_was_interrupted_fails_on_startup(server: TestClient, db: FakeSupab
             "ready": "ready",
         }
         assert listed["processing"]["error_message"] == (
-            "Se cortó la lectura porque se reinició el servidor. Borralo y volvé a subirlo."
+            "Se cortó la lectura porque se reinició el servidor. Volvé a subirlo."
         )
         assert db.used["documents"] == 1
         # Lo que se sube después no es de antes del reinicio.

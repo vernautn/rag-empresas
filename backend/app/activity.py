@@ -21,6 +21,7 @@ type Action = Literal[
     "admin_granted",
     "admin_revoked",
     "document_uploaded",
+    "document_replaced",
     "document_moved",
     "document_deleted",
 ]
@@ -32,6 +33,7 @@ class Entry(BaseModel):
     action: Action
     actor_email: str
     document_name: str | None
+    previous_name: str | None  # El que reemplazó.
     from_folder: str | None
     to_folder: str | None
     person_email: str | None

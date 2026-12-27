@@ -13,7 +13,25 @@ export type CompanyDocument = {
   created_at: string;
   /** null: sin carpeta, lo ve toda la empresa. */
   folder_id: string | null;
+  /** También dice si lo puede mover o reemplazar. */
   can_delete: boolean;
+  /** Las versiones que reemplazó. */
+  previous_ids: string[];
+  /** La versión nueva, mientras se lee o si no se pudo. Hasta que esté lista, sigue valiendo esta. */
+  replacement: {
+    filename: string;
+    status: "pending" | "processing" | "failed";
+    error_message: string | null;
+  } | null;
+};
+
+/** Uno que ya estaba subido y es igual, o solo se llama igual. */
+export type Duplicate = {
+  document_id: string;
+  filename: string;
+  folder_name: string | null;
+  same_content: boolean;
+  can_replace: boolean;
 };
 
 export type FolderData = { name: string; restricted: boolean; user_ids: string[] };
@@ -35,6 +53,7 @@ export type ActivityAction =
   | "admin_granted"
   | "admin_revoked"
   | "document_uploaded"
+  | "document_replaced"
   | "document_moved"
   | "document_deleted";
 
@@ -45,6 +64,8 @@ export type ActivityEntry = {
   action: ActivityAction;
   actor_email: string;
   document_name: string | null;
+  /** Solo si reemplazó a otro: el nombre que tenía ese. */
+  previous_name: string | null;
   /** null: sin carpeta. */
   from_folder: string | null;
   to_folder: string | null;
@@ -115,6 +136,8 @@ export type Answer = {
   file: GeneratedFile | null;
   /** Usó documentos que esa persona ya no puede ver: lo demás viene vacío. */
   hidden: boolean;
+  /** Los documentos que usó y después se reemplazaron por otra versión. */
+  outdated: string[];
 };
 
 export type SavedConversation = {
@@ -134,6 +157,16 @@ export const pageLabel = ({ filename, page_number }: Source) =>
 
 /** Su mensaje se le puede mostrar al usuario. */
 export class ApiError extends Error {}
+
+/** No se subió nada: falta que la persona elija qué hacer. */
+export class DuplicateError extends ApiError {
+  constructor(
+    message: string,
+    readonly duplicate: Duplicate,
+  ) {
+    super(message);
+  }
+}
 
 /** Avisa que puede haber cambiado lo que esta persona tiene permitido, con la app abierta. */
 export const access = new EventTarget();
@@ -159,6 +192,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (!response.ok) {
     if (response.status === 403 || response.status === 404) checkAccess();
     const body = await response.json().catch(() => null);
+    if (body?.duplicate) throw new DuplicateError(body.detail, body.duplicate);
     // FastAPI manda `detail` como lista en los errores de validación.
     throw new ApiError(
       typeof body?.detail === "string"
@@ -188,9 +222,23 @@ export const createCompany = (name: string) =>
 export const listDocuments = (companyId: string) =>
   request<CompanyDocument[]>(`/companies/${companyId}/documents?limit=1000`);
 
-export function uploadDocument(companyId: string, file: File, folderId?: string) {
+export type UploadOptions = {
+  folderId?: string;
+  /** El documento al que reemplaza. Va a la carpeta donde esté ese. */
+  replaces?: string;
+  /** Lo sube aunque haya otro con el mismo nombre. */
+  keepBoth?: boolean;
+};
+
+export function uploadDocument(
+  companyId: string,
+  file: File,
+  { folderId, replaces, keepBoth }: UploadOptions,
+) {
   const body = new FormData();
   if (folderId) body.append("folder_id", folderId);
+  if (replaces) body.append("replaces", replaces);
+  if (keepBoth) body.append("keep_both", "true");
   body.append("file", file);
   return request<CompanyDocument>(`/companies/${companyId}/documents`, {
     method: "POST",
@@ -252,6 +300,10 @@ const remove = (path: string) => request<null>(path, { method: "DELETE" });
 
 export const deleteDocument = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/documents/${id}`);
+
+/** Descarta la versión nueva que no se pudo leer. */
+export const discardReplacement = (companyId: string, id: string) =>
+  remove(`/companies/${companyId}/documents/${id}/replacement`);
 
 export const deleteFolder = (companyId: string, id: string) =>
   remove(`/companies/${companyId}/folders/${id}`);

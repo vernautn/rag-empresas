@@ -78,5 +78,6 @@ def test_the_slot_is_released(client: TestClient, db: FakeSupabase) -> None:
     file = {"file": ("a.txt", b"hola")}
     assert client.post(DOCUMENTS, files=file, headers=AUTH_A).status_code == 202
     db.failures.add(("storage", "upload"))
+    file = {"file": ("b.txt", b"chau")}
     assert client.post(DOCUMENTS, files=file, headers=AUTH_A).status_code == 502
     assert not limits._slow_requests

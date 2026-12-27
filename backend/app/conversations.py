@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
@@ -15,7 +16,6 @@ from app.files import (
     GeneratedFile,
     WordPreview,
 )
-from app.folders import visible_folders
 from app.limits import SlowRequest
 from app.pdf import render_pdf
 
@@ -52,12 +52,10 @@ class Exchange(BaseModel):
     sources: list[Source]
     file: FileLink | None
     hidden: bool = False  # Usó documentos que esa persona ya no ve: va solo la pregunta.
+    outdated: list[str] = []  # Los documentos que usó y después se reemplazaron.
 
 
-HIDDEN = {"answer": "", "sources": [], "file": None, "hidden": True}
-
-# Lo que `hidden_exchanges` necesita de cada intercambio.
-SOURCE_FOLDERS = "id, exchange_sources(document_chunks(documents(folder_id)))"
+HIDDEN = {"answer": "", "sources": [], "file": None, "hidden": True, "outdated": []}
 
 
 @router.get("", response_model=list[Conversation])
@@ -83,7 +81,7 @@ def get_exchanges(
         supabase.table("conversation_exchanges")
         .select(
             "id, question, answer, exchange_sources(position, "
-            "document_chunks(document_id, page_number, content, documents(filename, folder_id))), "
+            "document_chunks(document_id, page_number, content, documents(filename))), "
             "exchange_files(name)"
         )
         .eq("conversation_id", str(conversation_id))
@@ -91,10 +89,10 @@ def get_exchanges(
         .execute()
         .data
     )
-    hidden = hidden_exchanges(supabase, membership, rows)
+    states = exchange_states(supabase, membership, [row["id"] for row in rows])
     return [
         row | HIDDEN
-        if row["id"] in hidden
+        if states[row["id"]].hidden
         else row
         | {
             "sources": [
@@ -106,8 +104,10 @@ def get_exchanges(
             and file_link(
                 membership, conversation_id, row["id"], row["exchange_files"]["name"]
             ),
+            "outdated": states[row["id"]].outdated,
         }
         for row in rows
+        if row["id"] in states  # Si no, se borró recién.
     ]
 
 
@@ -155,14 +155,14 @@ def _find_file(
     require_conversation(supabase, membership, conversation_id)
     rows = (
         supabase.table("exchange_files")
-        .select(f"name, content, conversation_exchanges!inner(conversation_id, {SOURCE_FOLDERS})")
+        .select("name, content, conversation_exchanges!inner(conversation_id)")
         .eq("exchange_id", exchange_id)
         .eq("conversation_exchanges.conversation_id", str(conversation_id))
         .execute()
         .data
     )
-    exchanges = [row["conversation_exchanges"] for row in rows]
-    if not rows or hidden_exchanges(supabase, membership, exchanges):
+    state = exchange_states(supabase, membership, [exchange_id]).get(exchange_id)
+    if not rows or state is None or state.hidden:
         raise HTTPException(404, "Archivo no encontrado")
     return rows[0]["name"], GeneratedFile.model_validate(rows[0]["content"])
 
@@ -175,20 +175,24 @@ def delete_conversation(
     supabase.table("conversations").delete().eq("id", str(conversation_id)).execute()
 
 
-def hidden_exchanges(
-    supabase: Client, membership: Membership, exchanges: list[dict]
-) -> set[int]:
-    """Los que no se le muestran, porque alguna fuente está en una carpeta que esa persona no ve.
+@dataclass(frozen=True)
+class ExchangeState:
+    hidden: bool  # Usó algo que está en una carpeta que esa persona no ve.
+    outdated: list[str]
 
-    Se pregunta cada vez y no se borra nada: si recupera el acceso, vuelven a aparecer.
+
+def exchange_states(
+    supabase: Client, membership: Membership, exchange_ids: list[int]
+) -> dict[int, ExchangeState]:
+    """Se pregunta cada vez y no se borra nada: si recupera el acceso, las vuelve a ver.
+
+    Los que no están en un chat de esa persona, o ya no existen, no vienen.
     """
-    visible = {None, *(folder["id"] for folder in visible_folders(supabase, membership))}
-    return {
-        exchange["id"]
-        for exchange in exchanges
-        for source in exchange["exchange_sources"]
-        if source["document_chunks"]["documents"]["folder_id"] not in visible
-    }
+    owner = {"p_company_id": membership.company_id, "p_user_id": membership.user_id}
+    rows = (
+        supabase.rpc("exchange_state", owner | {"p_exchange_ids": exchange_ids}).execute().data
+    )
+    return {row["exchange_id"]: ExchangeState(row["hidden"], row["outdated"]) for row in rows}
 
 
 def file_link(

@@ -73,17 +73,18 @@ API en http://localhost:8000.
 | `GET /environment` | Responde `pruebas` en el entorno de pruebas, y avisa si la IA es la simulada; en producción no existe |
 | `POST /companies` | Crea una empresa; quien la crea queda como administrador. Cada persona puede crear hasta 5 |
 | `GET /companies` | Lista las empresas del usuario |
-| `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta |
+| `POST /companies/{company_id}/documents` | Sube un archivo y lo procesa en segundo plano; con `folder_id`, queda en esa carpeta. Si ya hay uno con ese nombre responde 409 y no sube nada, salvo con `keep_both` o con `replaces`, que lo pone en lugar de ese documento cuando termina de leerse |
 | `GET /companies/{company_id}/documents` | Lista los documentos que el usuario puede ver y su estado |
 | `PATCH /companies/{company_id}/documents/{document_id}` | Mueve un documento a otra carpeta; solo quien lo subió o un administrador |
 | `DELETE /companies/{company_id}/documents/{document_id}` | Borra un documento; solo quien lo subió o un administrador |
+| `DELETE /companies/{company_id}/documents/{document_id}/replacement` | Descarta la versión nueva de un documento, si no se pudo leer |
 | `GET /companies/{company_id}/folders` | Lista las carpetas que el usuario puede ver |
 | `POST /companies/{company_id}/folders` | Crea una carpeta y define quiénes la ven (administradores) |
 | `PUT /companies/{company_id}/folders/{folder_id}` | Cambia el nombre de una carpeta y quiénes la ven (administradores) |
 | `DELETE /companies/{company_id}/folders/{folder_id}` | Borra una carpeta vacía (administradores) |
 | `POST /companies/{company_id}/questions` | Responde con los documentos que el usuario puede ver y guarda el intercambio; con `conversation_id`, sigue ese chat, y con `document_ids`, usa solo esos documentos |
 | `GET /companies/{company_id}/conversations` | Lista los chats del usuario; nadie más los ve en la app |
-| `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat; si una fuente está en una carpeta que ya no puede ver, de esa respuesta va solo la pregunta |
+| `GET /companies/{company_id}/conversations/{conversation_id}` | Devuelve las preguntas, respuestas y fuentes de un chat; si usó algo de una carpeta que ya no puede ver, de esa respuesta va solo la pregunta; `outdated` nombra los documentos que después se reemplazaron |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}` | Descarga el archivo que se armó en esa respuesta; `format` elige entre el pedido y PDF |
 | `GET /companies/{company_id}/conversations/{conversation_id}/files/{exchange_id}/preview` | Devuelve el contenido de ese archivo, para verlo sin descargarlo |
 | `DELETE /companies/{company_id}/conversations/{conversation_id}` | Borra un chat |

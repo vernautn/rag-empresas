@@ -7,6 +7,7 @@ from supabase import Client
 from app.ai import GeminiAI
 from app.auth import Membership
 from app.chunking import without_overlap
+from app.documents import current_documents
 from app.files import FileFormat, GeneratedFile, cited_numbers
 
 # Cerca de 60 mil tokens: entra holgado en el límite por minuto del plan gratis de Gemini.
@@ -14,6 +15,7 @@ MAX_CHARS = 200_000
 MAX_DOCUMENTS = 100
 MAX_PARTIAL_FRAGMENTS = 50
 MAX_SHOWN_SOURCES = 12
+MAX_ATTEMPTS = 3
 PAGE_SIZE = 1000  # Máximo de filas que devuelve Supabase por consulta.
 
 
@@ -22,6 +24,7 @@ class FileAnswer:
     answer: str
     sources: list[dict]
     file: GeneratedFile | None
+    document_ids: set[str]  # Todos los que usó o nombra, no solo los de las fuentes que se muestran.
 
 
 def create_file(
@@ -39,7 +42,7 @@ def create_file(
     if not cited:
         # Sin ninguna fuente, el archivo estaría vacío o inventado.
         answer = content.summary or "No encontré datos para armar ese archivo."
-        return FileAnswer(answer, [], None)
+        return FileAnswer(answer, [], None, set())
 
     file = GeneratedFile(
         content=content,
@@ -48,7 +51,8 @@ def create_file(
     )
     answer = content.summary or f"Armé el archivo «{content.title}»."
     if partial:
-        names = ", ".join(partial[:5]) + (f" y {len(partial) - 5} más" if len(partial) > 5 else "")
+        shown = list(partial.values())[:5]
+        names = ", ".join(shown) + (f" y {len(partial) - 5} más" if len(partial) > 5 else "")
         answer += (
             f"\n\nAtención: no pude leer completos todos los documentos, así que pueden faltar"
             f" datos. De estos usé solo las partes más relacionadas con tu pedido: {names}."
@@ -58,7 +62,8 @@ def create_file(
     for number in cited:
         fragment = fragments[number - 1]
         by_page.setdefault((fragment["document_id"], fragment["page_number"]), fragment)
-    return FileAnswer(answer, list(by_page.values())[:MAX_SHOWN_SOURCES], file)
+    used = {fragments[number - 1]["document_id"] for number in cited} | set(partial)
+    return FileAnswer(answer, list(by_page.values())[:MAX_SHOWN_SOURCES], file, used)
 
 
 def _label(fragment: dict) -> str:
@@ -72,8 +77,24 @@ def _read_documents(
     membership: Membership,
     embedding: list[float],
     document_ids: list[str] | None,
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], dict[str, str]]:
     """Fragmentos en orden de lectura, y los nombres de los documentos que no entraron enteros."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        chosen = current_documents(supabase, membership, document_ids)
+        fragments, partial, whole = _try_to_read(supabase, membership, embedding, chosen)
+        # Si reemplazan uno justo mientras se lee, queda por la mitad o vacío: se lee la nueva.
+        if whole or attempt == MAX_ATTEMPTS:
+            return fragments, partial
+    raise AssertionError
+
+
+def _try_to_read(
+    supabase: Client,
+    membership: Membership,
+    embedding: list[float],
+    document_ids: list[str] | None,
+) -> tuple[list[dict], dict[str, str], bool]:
+    """Además dice si los que entraban se leyeron enteros."""
     search = {
         "p_company_id": membership.company_id,
         "p_user_id": membership.user_id,
@@ -90,7 +111,10 @@ def _read_documents(
             available -= document["char_count"]
         (complete if fits else partial)[document["document_id"]] = document["filename"]
 
-    fragments = _read_chunks(supabase, membership.company_id, complete) if complete else []
+    chunks = _read_chunks(supabase, membership.company_id, list(complete)) if complete else []
+    expected = sum(d["char_count"] for d in ranked if d["document_id"] in complete)
+    whole = sum(len(chunk["content"]) for chunk in chunks) == expected
+    fragments = _in_reading_order(chunks, complete)
     if partial:
         best = (
             supabase.rpc("search_chunks", search | {"p_match_count": MAX_PARTIAL_FRAGMENTS})
@@ -98,17 +122,17 @@ def _read_documents(
             .data
         )
         fragments += [f for f in best if f["document_id"] in partial]
-    return fragments, list(partial.values())
+    return fragments, partial, whole
 
 
-def _read_chunks(supabase: Client, company_id: str, names: dict[str, str]) -> list[dict]:
+def _read_chunks(supabase: Client, company_id: str, document_ids: list[str]) -> list[dict]:
     rows: list[dict] = []
     while len(rows) % PAGE_SIZE == 0:
         page = (
             supabase.table("document_chunks")
             .select("id, document_id, page_number, content")
             .eq("company_id", company_id)
-            .in_("document_id", list(names))
+            .in_("document_id", document_ids)
             .order("document_id")
             .order("chunk_index")
             .range(len(rows), len(rows) + PAGE_SIZE - 1)
@@ -118,7 +142,10 @@ def _read_chunks(supabase: Client, company_id: str, names: dict[str, str]) -> li
         if not page:
             break
         rows += page
+    return rows
 
+
+def _in_reading_order(rows: list[dict], names: dict[str, str]) -> list[dict]:
     # Los más relacionados con el pedido van primero; dentro de cada uno, en orden.
     position = {document_id: index for index, document_id in enumerate(names)}
     rows.sort(key=lambda row: position[row["document_id"]])

@@ -3,18 +3,20 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from supabase import Client
+from supabase import Client, PostgrestAPIError
 
 from app.ai import AIDep, AIError, GeminiAI
 from app.auth import Membership, MembershipDep, SupabaseDep
 from app.chunking import split_page
-from app.db import connect
+from app.db import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION, connect
 from app.extraction import EXTENSIONS, detect_type, extract_pages, rejection_reason
 from app.folders import visible_folders
 from app.limits import FILE_TOO_LARGE, MAX_FILE_BYTES, SlowRequest
@@ -27,16 +29,25 @@ router = APIRouter(prefix="/companies/{company_id}/documents", tags=["documentos
 
 BUCKET = "documents"
 INSERT_BATCH = 500
-INTERRUPTED = "Se cortó la lectura porque se reinició el servidor. Borralo y volvé a subirlo."
+INTERRUPTED = "Se cortó la lectura porque se reinició el servidor. Volvé a subirlo."
 STARTUP_SECONDS = 10  # La base corta a los 8: al dejar de esperar, ya no está cambiando nada.
 COLUMNS = (
-    "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, folder_id"
+    "id, filename, mime_type, size_bytes, status, error_message, created_at, uploaded_by, "
+    "folder_id, previous_ids"
 )
 # Cuántos se procesan a la vez; el resto espera. Es un cupo aparte del que usan los pedidos,
 # para que subir muchos documentos juntos no deje a los demás sin respuesta.
 _processing = CapacityLimiter(3)
 # Ninguna empresa usa todo el cupo: si no, la que sube cien documentos hace esperar a las demás.
 _processing_by_company = defaultdict(lambda: CapacityLimiter(2))
+
+
+class Replacement(BaseModel):
+    """La versión nueva de un documento, mientras se lee o si no se pudo. Sigue valiendo la otra."""
+
+    filename: str
+    status: Literal["pending", "processing", "failed"]
+    error_message: str | None
 
 
 class Document(BaseModel):
@@ -48,14 +59,37 @@ class Document(BaseModel):
     error_message: str | None
     created_at: datetime
     folder_id: UUID | None  # Sin carpeta, lo ve toda la empresa.
-    can_delete: bool
+    can_delete: bool  # También si lo puede mover o reemplazar.
+    previous_ids: list[UUID] = []  # Las versiones que reemplazó.
+    replacement: Replacement | None = None
+
+
+class Duplicate(BaseModel):
+    """Uno que ya estaba subido, de los que esa persona puede ver."""
+
+    document_id: UUID
+    filename: str
+    folder_name: str | None
+    same_content: bool  # Si no, solo se llama igual.
+    can_replace: bool
+
+
+class Repeated(BaseModel):
+    detail: str
+    duplicate: Duplicate
 
 
 class DocumentMove(BaseModel):
     folder_id: UUID | None
 
 
-@router.post("", status_code=202, response_model=Document, dependencies=[SlowRequest])
+@router.post(
+    "",
+    status_code=202,
+    response_model=Document,
+    responses={409: {"model": Repeated}},
+    dependencies=[SlowRequest],
+)
 def upload_document(
     file: UploadFile,
     membership: MembershipDep,
@@ -63,7 +97,14 @@ def upload_document(
     ai: AIDep,
     background_tasks: BackgroundTasks,
     folder_id: Annotated[UUID | None, Form()] = None,
-) -> dict:
+    replaces: Annotated[UUID | None, Form()] = None,
+    keep_both: Annotated[bool, Form()] = False,
+) -> dict | JSONResponse:
+    """Si ya hay uno igual o con ese nombre no sube nada y responde 409, para que la persona elija.
+
+    Con `replaces`, es una versión nueva de ese documento: va a su carpeta y toma su lugar recién
+    cuando está leída.
+    """
     filename = (file.filename or "").replace("\\", "/").rpartition("/")[2]
     filename = filename.replace("\x00", "").strip()
     if not filename or len(filename) > 255:
@@ -77,28 +118,44 @@ def upload_document(
     mime_type = detect_type(filename, content)
     if mime_type is None:
         raise HTTPException(415, rejection_reason(filename, content))
-    _require_folder(supabase, membership, folder_id)
+    if replaces:
+        replaced = _find_own_document(supabase, membership, replaces)
+    else:
+        _require_folder(supabase, membership, folder_id)
+    content_hash = sha256(content).hexdigest()
+    by_name = not (replaces or keep_both)
+    if repeated := _find_duplicate(
+        supabase, membership, filename, content_hash, by_name, folder_id
+    ):
+        return JSONResponse(repeated.model_dump(mode="json"), 409)
+    if replaces:  # La anterior que falló, si hay.
+        _discard_replacement(supabase, membership, replaces)
 
     document_id = str(uuid4())
     storage_path = f"{membership.company_id}/{document_id}.{EXTENSIONS[mime_type]}"
+    row = {
+        "id": document_id,
+        "company_id": membership.company_id,
+        "uploaded_by": membership.user_id,
+        "folder_id": None if replaces or folder_id is None else str(folder_id),
+        "filename": filename,
+        "mime_type": mime_type,
+        "size_bytes": len(content),
+        "storage_path": storage_path,
+        "content_hash": content_hash,
+        "replaces": replaces and str(replaces),
+    }
     with quota(supabase, membership.company_id, "documents"):
-        document = (
-            supabase.table("documents")
-            .insert(
-                {
-                    "id": document_id,
-                    "company_id": membership.company_id,
-                    "uploaded_by": membership.user_id,
-                    "folder_id": folder_id and str(folder_id),
-                    "filename": filename,
-                    "mime_type": mime_type,
-                    "size_bytes": len(content),
-                    "storage_path": storage_path,
-                }
-            )
-            .execute()
-            .data[0]
-        )
+        try:
+            document = supabase.table("documents").insert(row).execute().data[0]
+        except PostgrestAPIError as error:
+            if replaces and error.code == UNIQUE_VIOLATION:
+                raise HTTPException(
+                    409, "Ya se está reemplazando ese documento. Esperá a que termine."
+                ) from error
+            if replaces and error.code == FOREIGN_KEY_VIOLATION:
+                raise HTTPException(404, "Documento no encontrado") from error
+            raise
     files = supabase.storage.from_(BUCKET)
     upload = {"p_document_id": document_id}
     try:
@@ -115,7 +172,10 @@ def upload_document(
         raise HTTPException(502, "No se pudo guardar el archivo") from error
 
     background_tasks.add_task(_process_in_turn, supabase, ai, document)
-    return _for_user(document | {"status": "pending"}, membership)
+    document |= {"status": "pending"}
+    if replaces:
+        return _for_user(replaced | {"replacement": document}, membership)
+    return _for_user(document, membership)
 
 
 @router.get("", response_model=list[Document])
@@ -130,13 +190,28 @@ def list_documents(
         .select(COLUMNS)
         .eq("company_id", membership.company_id)
         .neq("status", "uploading")
+        .is_("replaces", "null")
         .or_(_visible(supabase, membership))
         .order("created_at", desc=True)
         .range(offset, offset + limit - 1)
         .execute()
         .data
     )
-    return [_for_user(document, membership) for document in documents]
+    # De toda la empresa, pero se muestran solo las de los documentos que esa persona ve.
+    replacements = (
+        supabase.table("documents")
+        .select("replaces, filename, status, error_message")
+        .eq("company_id", membership.company_id)
+        .neq("status", "uploading")
+        .not_.is_("replaces", "null")
+        .execute()
+        .data
+    )
+    by_document = {row["replaces"]: row for row in replacements}
+    return [
+        _for_user(document | {"replacement": by_document.get(document["id"])}, membership)
+        for document in documents
+    ]
 
 
 @router.patch("/{document_id}", response_model=Document)
@@ -174,14 +249,89 @@ def delete_document(
     except Exception as error:
         logger.exception("No se pudo borrar el archivo de %s", document_id)
         raise HTTPException(502, "No se pudo borrar el archivo. Probá de nuevo.") from error
-    supabase.rpc(
-        "delete_document",
-        {
-            "p_company_id": membership.company_id,
-            "p_document_id": str(document_id),
-            "p_actor_id": membership.user_id,
-        },
-    ).execute()
+    deleted = (
+        supabase.rpc(
+            "delete_document",
+            {
+                "p_company_id": membership.company_id,
+                "p_document_id": str(document_id),
+                "p_actor_id": membership.user_id,
+            },
+        )
+        .execute()
+        .data
+    )
+    id = str(document_id)
+    if not deleted and current_documents(supabase, membership, [id]) != [id]:
+        # Justo terminó de reemplazarse: queda la versión nueva, que no es la que se quiso borrar.
+        raise HTTPException(409, "Se acaba de reemplazar por una versión nueva. Actualizá la lista.")
+    delete_leftover_files(supabase)  # Si se estaba reemplazando, el de la versión nueva.
+
+
+@router.delete("/{document_id}/replacement", status_code=204)
+def discard_replacement(
+    document_id: UUID, membership: MembershipDep, supabase: SupabaseDep
+) -> None:
+    """Descarta la versión nueva que no se pudo leer. Una que todavía se está leyendo, no."""
+    _find_own_document(supabase, membership, document_id)
+    _discard_replacement(supabase, membership, document_id)
+
+
+def _discard_replacement(supabase: Client, membership: Membership, document_id: UUID) -> None:
+    document = {"p_company_id": membership.company_id, "p_document_id": str(document_id)}
+    if supabase.rpc("discard_replacement", document).execute().data:
+        delete_leftover_files(supabase)
+
+
+def _find_duplicate(
+    supabase: Client,
+    membership: Membership,
+    filename: str,
+    content_hash: str,
+    by_name: bool,
+    folder_id: UUID | None,
+) -> Repeated | None:
+    found = (
+        supabase.rpc(
+            "find_duplicate",
+            {
+                "p_company_id": membership.company_id,
+                "p_user_id": membership.user_id,
+                "p_filename": filename,
+                "p_content_hash": content_hash,
+                "p_same_name": by_name,
+                "p_folder_id": folder_id and str(folder_id),
+            },
+        )
+        .execute()
+        .data
+    )
+    if not found:
+        return None
+    duplicate = Duplicate(
+        document_id=found[0]["id"],
+        filename=found[0]["filename"],
+        folder_name=found[0]["folder_name"],
+        same_content=found[0]["same_content"],
+        can_replace=_can_delete(found[0], membership),
+    )
+    where = f" en la carpeta {duplicate.folder_name}" if duplicate.folder_name else ""
+    detail = (
+        f"Ese archivo ya está subido como «{duplicate.filename}»{where}"
+        if duplicate.same_content
+        else f"Ya hay un documento que se llama «{duplicate.filename}»{where}"
+    )
+    return Repeated(detail=detail, duplicate=duplicate)
+
+
+def current_documents(
+    supabase: Client, membership: Membership, document_ids: list[str] | None
+) -> list[str] | None:
+    """Los elegidos para un chat, con la versión de hoy de cada uno."""
+    if document_ids is None:
+        return None
+    chosen = {"p_company_id": membership.company_id, "p_document_ids": document_ids}
+    return supabase.rpc("current_documents", chosen).execute().data
 
 
 def _visible(supabase: Client, membership: Membership) -> str:
@@ -203,13 +353,14 @@ def _require_folder(
 def _find_own_document(
     supabase: Client, membership: Membership, document_id: UUID
 ) -> dict:
-    """Documento que esa persona puede mover o borrar."""
+    """Documento que esa persona puede mover, reemplazar o borrar."""
     rows = (
         supabase.table("documents")
-        .select("storage_path, uploaded_by")
+        .select(f"{COLUMNS}, storage_path")
         .eq("id", str(document_id))
         .eq("company_id", membership.company_id)
         .neq("status", "uploading")
+        .is_("replaces", "null")
         .or_(_visible(supabase, membership))
         .execute()
         .data
@@ -229,20 +380,31 @@ def _for_user(document: dict, membership: Membership) -> dict:
     return document | {"can_delete": _can_delete(document, membership)}
 
 
+def delete_leftover_files(supabase: Client) -> None:
+    """Los que ya no son de ningún documento. Si no puede, quedan anotados para la próxima vez."""
+    try:
+        pending = supabase.table("files_to_delete")
+        paths = [r["storage_path"] for r in pending.select("storage_path").limit(50).execute().data]
+        if paths:
+            supabase.storage.from_(BUCKET).remove(paths)
+            supabase.table("files_to_delete").delete().in_("storage_path", paths).execute()
+    except Exception:
+        logger.exception("No se pudieron borrar los archivos que sobran")
+
+
 def fail_interrupted() -> None:
     """Al arrancar, da por fallido lo que quedó sin leer. Si no puede, el servidor prende igual."""
     try:
+        supabase = connect(STARTUP_SECONDS)
         failed = (
-            connect(STARTUP_SECONDS)
-            .rpc("fail_interrupted_documents", {"p_message": INTERRUPTED})
-            .execute()
-            .data
+            supabase.rpc("fail_interrupted_documents", {"p_message": INTERRUPTED}).execute().data
         )
     except Exception:  # La base todavía no responde, o le falta la migración.
         logger.exception("No se pudo revisar qué quedó a medio leer. Sigue así hasta otro arranque.")
         return
     if failed:
         logger.warning("Documentos que quedaron a medio leer y pasaron a fallidos: %s", failed)
+    delete_leftover_files(supabase)
 
 
 async def _process_in_turn(supabase: Client, ai: GeminiAI, document: dict) -> None:
@@ -269,28 +431,30 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
         return result
 
     def set_status(status: str, error_message: str | None = None) -> bool:
-        """Dice si lo cambió. No puede si lo borraron, ni si ya es fallido: otro servidor arrancó
+        """Dice si lo cambió. No puede si lo borraron, ni si ya terminó: otro servidor arrancó
         mientras tanto, lo dio por perdido y devolvió su cupo.
         """
         updated = (
             supabase.table("documents")
             .update({"status": status, "error_message": error_message})
             .eq("id", document_id)
-            .neq("status", "failed")
+            .in_("status", ["pending", "processing"])
             .execute()
             .data
         )
         return bool(updated)
 
-    def exists() -> bool:
-        return bool(supabase.table("documents").select("id").eq("id", document_id).execute().data)
+    def current_status() -> str | None:
+        """None si lo borraron."""
+        found = supabase.table("documents").select("status").eq("id", document_id).execute().data
+        return found[0]["status"] if found else None
 
     def fail(message: str) -> None:
         """Si la IA no contestó nada, además devuelve el cupo."""
         changed = set_status("failed", message)
         # Si no lo cambió y sigue estando, otro servidor ya devolvió su cupo. Si además lo borraron,
         # no se distingue y se devuelve uno de más: tienen que coincidir dos servidores.
-        if not ai_answered and (changed or not exists()):
+        if not ai_answered and (changed or current_status() is None):
             refund(supabase, document["company_id"], "documents")
 
     def delete_chunks() -> None:
@@ -328,8 +492,11 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
             supabase.table("document_chunks").insert(
                 rows[start : start + INSERT_BATCH]
             ).execute()
-        if not set_status("ready"):
+        # Si es una versión nueva, acá toma el lugar de la anterior.
+        if not supabase.rpc("finish_reading", {"p_document_id": document_id}).execute().data:
             delete_chunks()
+        elif document["replaces"]:
+            delete_leftover_files(supabase)
     except ExtractionError as error:  # Cuenta igual: falló por el archivo.
         set_status("failed", str(error))
     except AIError as error:
@@ -338,4 +505,5 @@ def process_document(supabase: Client, ai: GeminiAI, document: dict) -> None:
         logger.exception("Falló el procesamiento del documento %s", document_id)
         # Primero el estado: si falla la limpieza, el documento igual queda como fallido.
         fail("Error interno al procesar el documento.")
-        delete_chunks()
+        if current_status() != "ready":  # Lo está si solo se perdió la confirmación.
+            delete_chunks()

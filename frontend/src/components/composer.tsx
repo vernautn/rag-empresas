@@ -4,6 +4,7 @@ import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { Folder } from "@/lib/api";
 import { type DocumentsState, STATUS } from "@/lib/use-documents";
 import { DocumentPicker } from "./document-picker";
+import { replacementError } from "./document-row";
 import { Icon } from "./icons";
 import { UploadButton } from "./upload-button";
 
@@ -24,7 +25,7 @@ export function Composer(props: Props) {
   const { store, folders, scope, attachedIds, busy, onFiles, onScope, onAsk } = props;
   const [draft, setDraft] = useState("");
   const [picking, setPicking] = useState(false);
-  const attached = store.documents?.filter(({ id }) => attachedIds.includes(id)) ?? [];
+  const attached = [...new Set(attachedIds.flatMap((id) => store.find(id) ?? []))];
   const canSend = Boolean(draft.trim()) && !busy;
 
   function submit(event: FormEvent) {
@@ -55,15 +56,20 @@ export function Composer(props: Props) {
                 {store.uploading} <span className="text-faded">Subiendo…</span>
               </li>
             )}
-            {attached.map(({ id, filename, status, error_message }) => (
-              <li key={id} className="max-w-full animate-rise rounded-control bg-page px-3 py-1.5 break-words">
-                {filename}{" "}
-                <span className={status === "failed" ? "text-fault" : "text-faded"}>
-                  {STATUS[status]}
-                  {error_message && `. ${error_message}`}
-                </span>
-              </li>
-            ))}
+            {attached.map((document) => {
+              const { id, filename, status, error_message, replacement } = document;
+              const failed = (replacement ?? document).status === "failed";
+              return (
+                <li key={id} className="max-w-full animate-rise rounded-control bg-page px-3 py-1.5 break-words">
+                  {filename}{" "}
+                  <span className={failed ? "text-fault" : "text-faded"}>
+                    {!replacement && STATUS[status]}
+                    {!replacement && error_message && `. ${error_message}`}
+                    {replacement && (failed ? replacementError(document) : "Reemplazando…")}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
         {store.rejected.map(({ name, reason }, index) => (

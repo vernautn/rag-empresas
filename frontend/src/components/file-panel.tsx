@@ -13,17 +13,20 @@ import {
 } from "@/lib/api";
 import { FORMAT, withoutExtension } from "./file-card";
 import { Icon } from "./icons";
+import { OutdatedNotice } from "./outdated-notice";
 import { SidePanel } from "./side-panel";
 
 type Props = {
   file: GeneratedFile;
+  /** Los documentos que usó y después se reemplazaron. */
+  outdated: string[];
   /** Vuelve a leer el chat: si falló por perder el acceso, este panel se reemplaza por el aviso. */
   onError: () => Promise<void>;
   onClose: () => void;
 };
 
 /** Muestra un archivo que armó la IA y permite descargarlo. */
-export function FilePanel({ file, onError, onClose }: Props) {
+export function FilePanel({ file, outdated, onError, onClose }: Props) {
   const [loaded, setLoaded] = useState<{ path: string; preview?: FilePreview; error?: string }>();
   const [downloading, setDownloading] = useState<FileFormat>();
   const [downloadError, setDownloadError] = useState<{ path: string; message: string }>();
@@ -88,6 +91,11 @@ export function FilePanel({ file, onError, onClose }: Props) {
         </div>
       }
     >
+      {outdated.length > 0 && (
+        <div className="border-b border-edge px-6 py-3">
+          <OutdatedNotice names={outdated} />
+        </div>
+      )}
       {downloadError?.path === file.path && (
         <p role="alert" className="border-b border-edge bg-fault-soft px-6 py-3 text-fault">
           {downloadError.message}

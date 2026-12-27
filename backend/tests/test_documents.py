@@ -174,7 +174,7 @@ def test_only_uploader_or_admin_can_delete(client: TestClient, db: FakeSupabase)
     assert client.delete(other, headers=AUTH_B).status_code == 404
 
     db.tables["company_members"].append(make_member(COMPANY_A, USER_B, "A", "member"))
-    own = upload(client, "b.txt", b"hola", AUTH_B).json()["id"]
+    own = upload(client, "b.txt", b"chau", AUTH_B).json()["id"]
     listed = client.get(URL_A, headers=AUTH_B).json()
     assert {d["id"]: d["can_delete"] for d in listed} == {from_admin: False, own: True}
     assert client.delete(f"{URL_A}/{from_admin}", headers=AUTH_B).status_code == 403

@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,8 +12,11 @@ from tests.helpers import FakeAI, FakeSupabase, make_member
 URL = f"/companies/{COMPANY_A}"
 
 
-def upload(client: TestClient, content: bytes = b"hola"):
-    return client.post(f"{URL}/documents", files={"file": ("a.txt", content)}, headers=AUTH_A)
+def upload(client: TestClient, content: bytes | None = None):
+    """Cada vez, uno distinto."""
+    name = f"{uuid4()}.txt"
+    files = {"file": (name, name.encode() if content is None else content)}
+    return client.post(f"{URL}/documents", files=files, headers=AUTH_A)
 
 
 def ask(client: TestClient):
