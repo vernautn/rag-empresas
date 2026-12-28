@@ -48,12 +48,14 @@ Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apag
 
 ## Cómo pasa a la app verdadera
 
-Al 27/12/2026 están hechas las etapas 0 a 8, salvo T1.5, y todo está solo en esta rama. **Hasta terminar estos pasos, la app verdadera (`serve.py produccion`) se prende desde `main`:** con esta rama falla, porque a su base le faltan las tablas nuevas.
+**Hecho el 28/12/2026.** Las etapas 0 a 8, salvo T1.5, están en `main`, y la app verdadera (`serve.py produccion`) se prende desde ahí. Su base ya tiene las diez migraciones que van de `20261224180500` a `20261227050000`: se comparó con la de pruebas y son iguales en tablas, reglas, funciones y permisos. No se perdió ningún dato.
 
-1. Hacer la primera copia real y comprobar que se puede restaurar (T1.5, D2 y D3). El 27/12/2026 dijiste que la app verdadera tiene solo pruebas: mientras sea así, este paso puede esperar. **Tiene que estar hecho antes de cargar datos que importen.**
-2. Con la app apagada, aplicar en la base verdadera, en orden, las diez migraciones de `supabase/migrations/` que van de `20261224180500` a `20261227050000`.
-3. Pasar la rama a `main` y prender desde ahí la API y la web nuevas. Van juntas con las migraciones: con una sola de las dos partes, no se puede subir ni borrar documentos.
-4. Con las claves del paso 1 cargadas, GitHub hace la copia de todos los días. Sin ellas, ese flujo falla y avisa por correo: hasta entonces hay que dejarlo apagado.
+Falta:
+
+1. Hacer la primera copia real y comprobar que se puede restaurar (T1.5, D2 y D3). El 27/12/2026 dijiste que la app verdadera tiene solo pruebas: mientras sea así, puede esperar. **Tiene que estar hecho antes de cargar datos que importen.**
+2. Con esas claves cargadas, volver a prender en GitHub `Copia de seguridad`, `Control de las copias` y `Prueba de restauración`. Quedaron apagados: sin claves fallan y avisan por correo todos los días.
+
+Para otros cambios en esa base: con la app apagada y de a uno. Si el cambio borra o reemplaza algo, Supabase pide confirmarlo en un cartel que dura 10 minutos, así que tenés que estar.
 
 Antes de subir documentos reales: Gemini pago (D5). Antes de publicar: cuánto dura el registro de actividad (D9).
 
