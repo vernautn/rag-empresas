@@ -280,8 +280,13 @@ const WAKE_UP_MS = 180_000;
 export async function waitForServer(): Promise<void> {
   const giveUp = Date.now() + WAKE_UP_MS;
   while (Date.now() < giveUp) {
-    const response = await fetch(`${API_URL}/health`).catch(() => null);
-    if (response?.ok) return;
+    const awake = await fetch(`${API_URL}/health`)
+      .then(async (response) => {
+        await response.text(); // Sin leerla, el pedido queda abierto.
+        return response.ok;
+      })
+      .catch(() => false);
+    if (awake) return;
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   // Sigue sin prender: el error lo muestra el pedido que venga después.
