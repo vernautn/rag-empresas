@@ -20,7 +20,7 @@ Las claves se copian de tu computadora al panel de Render, y a ningún otro lado
    .\.venv\Scripts\python -m scripts.demo produccion
    ```
 
-   Si dice que algún documento no se pudo leer, esperá un minuto y corrélo de nuevo: sigue desde donde quedó.
+   Si dice que algún documento no se pudo leer, esperá un minuto y volvé a correrlo: sigue desde donde quedó.
 3. Lo que se va a publicar tiene que estar en `main`, con la tilde verde en GitHub.
 
 ## Paso 1. Supabase
@@ -86,6 +86,7 @@ Comprueba que nadie pueda saltear el tope de preguntas. Si no termina en "está 
 - **Supabase se pausa** si nadie la usa por una semana. Se despierta desde su panel, con **Restore project**. Antes de mandar tu CV, abrí la demo para comprobar que ande.
 - **La IA tiene un tope por día**, que comparten todos. La demo deja hacer 20 preguntas por persona y 150 en total por día. Se cambia en `backend/app/limits.py`.
 - **Google puede usar lo que se pregunta** para mejorar sus productos. La demo lo avisa. No cargues documentos verdaderos.
+- **Europa:** para ofrecerla a gente de la Unión Europea, Suiza o el Reino Unido, Google pide la versión paga de Gemini.
 - **No se pueden crear cuentas:** el correo gratis de Supabase solo le escribe a su dueño. Por eso `NEXT_PUBLIC_SIGNUP=false` saca ese botón.
 - **La computadora de Render es chica:** los documentos grandes conviene cargarlos desde la tuya.
 

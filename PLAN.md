@@ -8,7 +8,7 @@ Rama de trabajo: `mejoras-empresa`. Escrito el 24/12/2026 sobre el commit `a46c1
 - [Cómo se trabaja](#cómo-se-trabaja)
 - [Lo que encontré en el código](#lo-que-encontré-en-el-código)
 - [Orden de las etapas](#orden-de-las-etapas)
-- Etapas: [0 Entorno](#0-entorno-de-pruebas) · [1 Copias](#1-copias-de-seguridad) · [2 Reemplazar](#2-reemplazar-documentos) · [3 Administradores](#3-varios-administradores) · [4 Actividad](#4-registro-de-actividad) · [5 Vencimientos](#5-aviso-de-vencimientos) · [6 Documentos enteros](#6-resumir-y-comparar-documentos-enteros) · [7 Imagen](#7-word-y-pdf-con-la-imagen-de-la-empresa) · [8 Chat](#8-chat) · [9 Google Drive](#9-google-drive-solo-planificado) · [10 Calendario](#10-vencimientos-en-el-calendario)
+- Etapas: [0 Entorno](#0-entorno-de-pruebas) · [1 Copias](#1-copias-de-seguridad) · [2 Reemplazar](#2-reemplazar-documentos) · [3 Administradores](#3-varios-administradores) · [4 Actividad](#4-registro-de-actividad) · [5 Vencimientos](#5-aviso-de-vencimientos) · [6 Documentos enteros](#6-resumir-y-comparar-documentos-enteros) · [7 Imagen](#7-word-y-pdf-con-la-imagen-de-la-empresa) · [8 Chat](#8-chat) · [9 Google Drive](#9-google-drive-solo-planificado) · [10 Calendario](#10-vencimientos-en-el-calendario) · [11 Publicar](#11-publicar-la-demo)
 
 ## Decisiones que tenés que tomar
 
@@ -485,6 +485,26 @@ Punta a punta:
 
 ---
 
+## 11. Publicar la demo
+
+Agregada el 28/12/2026: la app va a estar en internet como proyecto personal, gratis y con datos inventados. Los pasos están en [docs/publicar.md](docs/publicar.md).
+
+- [x] **T11.1 Demo sin cuenta**
+  1. Un botón entra a una empresa inventada, con ocho documentos ya leídos. Cada visitante tiene sus propios chats y no ve los de otros.
+  2. Puede mirar y preguntar. Subir, borrar o cambiar cualquier cosa lo rechaza la API, aunque el pedido no salga de la web, y también si después crea una cuenta.
+  3. No figura en Personas ni en Actividad, y a los 7 días se borra con sus chats.
+- [x] **T11.2 Topes**
+  1. 240 pedidos por minuto para cada dirección, y en la demo 20 preguntas por día para cada una y 150 entre todos.
+  2. La API no arranca publicada si no sabe de dónde sacar la dirección del visitante.
+- [x] **T11.3 Configuración para Render y Vercel.** Probada con el tamaño del plan gratis (512 MB y un décimo de procesador): leer un documento usa hasta 355 MB y tarda cerca de un minuto, y despertarse, más de uno. La web avisa y espera.
+- [ ] **T11.4 Publicarla.** Falta pasar esto a `main`, la migración `20261228210000_demo.sql` y la demo a la base verdadera, y los pasos de la guía. Al terminar, `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear.
+
+Punta a punta:
+
+- **E2E-11** Entrar a la demo, preguntar y abrir la fuente; no encontrar con qué cambiar nada, ni arrastrando un archivo; no ver los chats de otro visitante; y esperar a un servidor dormido.
+
+---
+
 ## Fuera de este plan
 
-Correos de aviso, publicar en internet, cobrar suscripciones, segundo paso al ingresar, fechas agregadas a mano, buscar solo los vencimientos de los documentos que ya estaban subidos (hay un botón en cada uno), guardar el historial de versiones de un documento y poner la imagen de la empresa en los Excel.
+Correos de aviso, cobrar suscripciones, segundo paso al ingresar, fechas agregadas a mano, buscar solo los vencimientos de los documentos que ya estaban subidos (hay un botón en cada uno), guardar el historial de versiones de un documento y poner la imagen de la empresa en los Excel.
