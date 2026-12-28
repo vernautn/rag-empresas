@@ -1,7 +1,8 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useState } from "react";
-import { type DocumentDate, errorMessage, type Source } from "@/lib/api";
+import { type DocumentDate, errorMessage, saveAs, type Source } from "@/lib/api";
+import { calendarFile } from "@/lib/calendar";
 import type { DatesState } from "@/lib/use-dates";
 import { DateRow } from "./date-row";
 import { Icon } from "./icons";
@@ -14,11 +15,20 @@ type Props = {
 
 export function Dates({ isAdmin, store, onShow }: Props) {
   const { found, error, refresh, review, see } = store;
+  const [saved, setSaved] = useState(false);
   const dates = found?.dates ?? [];
   const confirmed = dates.filter(({ status }) => status === "confirmed");
   const alerts = confirmed.filter(({ alert }) => alert);
   const seen = confirmed.filter(({ alert }) => !alert);
   const isPast = ({ due_on }: DocumentDate) => found !== undefined && due_on < found.today;
+  const ahead = confirmed.filter((date) => !isPast(date));
+
+  function addToCalendar(chosen: DocumentDate[]) {
+    if (!found) return;
+    const file = new Blob([calendarFile(chosen, found)], { type: "text/calendar" });
+    saveAs(file, chosen.length === 1 ? `vencimiento ${chosen[0].due_on}.ics` : "vencimientos.ics");
+    setSaved(true);
+  }
 
   const list = (shown: DocumentDate[]) =>
     found && (
@@ -31,6 +41,7 @@ export function Dates({ isAdmin, store, onShow }: Props) {
             companyDays={found.notice_days}
             onReview={(change) => review(date.id, change)}
             onSee={() => see([date.id])}
+            onCalendar={ahead.includes(date) ? () => addToCalendar([date]) : undefined}
             onShow={() =>
               onShow({
                 document_id: date.document_id,
@@ -61,6 +72,20 @@ export function Dates({ isAdmin, store, onShow }: Props) {
           </p>
         )}
         {found && isAdmin && <NoticeDays key={found.notice_days} store={store} />}
+        {ahead.length > 1 && (
+          <button type="button" onClick={() => addToCalendar(ahead)} className="button-quiet mt-6">
+            Agregar los {ahead.length} a mi calendario
+          </button>
+        )}
+        <div role="status">
+          {saved && (
+            <p className="mt-4 rounded-control bg-soft px-4 py-3 text-sm">
+              Se descargó un archivo. Abrilo para agregarlo a tu calendario. En Google Calendar, desde
+              una computadora: Configuración, Importar y exportar, Importar. Si después cambia una
+              fecha acá, volvé a agregarla: tu calendario no se entera solo.
+            </p>
+          )}
+        </div>
 
         {found && dates.length === 0 && (
           <div className="card mt-6 border border-dashed border-edge px-6 py-12 text-center">

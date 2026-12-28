@@ -11,11 +11,16 @@ type Props = {
   companyDays: number;
   onReview: (review: DateReview) => Promise<void>;
   onSee: () => Promise<void>;
+  /** Si todavía no venció y está confirmada. */
+  onCalendar?: () => void;
   /** Abre al costado la frase de donde salió. */
   onShow: () => void;
 };
 
-export function DateRow({ date, today, companyDays, onReview, onSee, onShow }: Props) {
+const PLAIN_BUTTON =
+  "rounded-full px-3 py-1.5 text-sm font-medium text-faded transition-colors hover:bg-soft hover:text-ink";
+
+export function DateRow({ date, today, companyDays, onReview, onSee, onCalendar, onShow }: Props) {
   const { title, due_on, status, alert } = date;
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,7 +78,7 @@ export function DateRow({ date, today, companyDays, onReview, onSee, onShow }: P
           onClose={() => setEditing(false)}
         />
       ) : (
-        (date.can_edit || alert) && (
+        (date.can_edit || alert || onCalendar) && (
           <div
             className={`mt-2 flex flex-wrap items-center gap-2 ${pending || alert ? "" : "-ml-3"}`}
           >
@@ -99,13 +104,23 @@ export function DateRow({ date, today, companyDays, onReview, onSee, onShow }: P
                 Marcar como visto
               </button>
             )}
+            {onCalendar && (
+              <button
+                type="button"
+                aria-label={`Agregar a mi calendario ${title}`}
+                onClick={onCalendar}
+                className={PLAIN_BUTTON}
+              >
+                Agregar a mi calendario
+              </button>
+            )}
             {date.can_edit && (
               <>
                 <button
                   type="button"
                   aria-label={`Corregir ${title}`}
                   onClick={() => setEditing(true)}
-                  className="rounded-full px-3 py-1.5 text-sm font-medium text-faded transition-colors hover:bg-soft hover:text-ink"
+                  className={PLAIN_BUTTON}
                 >
                   Corregir
                 </button>

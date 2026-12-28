@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { goTo, logIn, upload } from "./steps";
 import { expect, test } from "./world";
@@ -139,3 +140,63 @@ test("E2E-5c: descartada no avisa, y corregida avisa en la nueva", async ({ page
     await expect(bell(page)).toHaveText("Vencimientos");
   });
 });
+
+test("E2E-10: los confirmados que no vencieron van al calendario", async ({ page, browser, world }) => {
+  await logIn(page, await world.office(), world.password);
+  const [rent, insurance] = [inDays(40), inDays(90)];
+  await uploadContract(
+    page,
+    `El alquiler vence el ${shortDate(rent)}.`,
+    `El seguro vence el ${shortDate(insurance)}.`,
+  );
+  await goTo(page, "Vencimientos");
+  const pending = section(page, "Para confirmar").getByRole("listitem");
+  await expect(pending).toHaveCount(2);
+  const add = page.getByRole("button", { name: /^Agregar a mi calendario/ });
+  await expect(add).toHaveCount(0);
+
+  await pending.filter({ hasText: "El alquiler" }).getByRole("button", { name: /^Confirmar/ }).click();
+  await expect(add).toHaveCount(1);
+  const one = await save(page, () => add.click());
+  expect(one.name).toBe(`vencimiento ${isoDate(rent)}.ics`);
+  expect(one.days).toEqual([compact(rent)]);
+  await expect(page.getByRole("status").getByText("Se descargó un archivo.")).toBeVisible();
+
+  await pending.getByRole("button", { name: /^Confirmar/ }).click();
+  const both = await save(page, () =>
+    page.getByRole("button", { name: "Agregar los 2 a mi calendario" }).click(),
+  );
+  expect(both.name).toBe("vencimientos.ics");
+  expect(both.days).toEqual([compact(rent), compact(insurance)]);
+
+  await test.step("También quien solo puede verlos", async () => {
+    const other = await (await browser.newContext()).newPage();
+    await logIn(other, await world.member("dani"), world.password);
+    await goTo(other, "Vencimientos");
+    const button = other.getByRole("button", { name: "Agregar los 2 a mi calendario" });
+    expect((await save(other, () => button.click())).days).toEqual(both.days);
+    await other.context().close();
+  });
+
+  await test.step("Los que ya vencieron, no", async () => {
+    await world.letDaysPass(41);
+    await page.reload();
+    await goTo(page, "Vencimientos");
+    await expect(section(page, "Avisos")).toContainText("Venció ayer");
+    await expect(section(page, "Avisos").getByRole("button", { name: /calendario/ })).toHaveCount(0);
+    await expect(section(page, "Próximos")).toContainText("Faltan 49 días");
+    await expect(add).toHaveCount(1);
+  });
+});
+
+const compact = (date: Date) => isoDate(date).replaceAll("-", "");
+
+/** Lo que descarga ese botón: el nombre del archivo y los días de sus eventos. */
+async function save(page: Page, click: () => Promise<void>) {
+  const started = page.waitForEvent("download");
+  await click();
+  const download = await started;
+  const content = await readFile(await download.path(), "utf8");
+  const days = [...content.matchAll(/^DTSTART;VALUE=DATE:(\d{8})\r$/gm)].map(([, day]) => day);
+  return { name: download.suggestedFilename(), days };
+}

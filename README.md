@@ -124,7 +124,7 @@ Cada empresa tiene un plan con límites por mes de preguntas, archivos armados, 
 
 Al comparar, el programa busca primero las frases que están en un solo documento y se las pasa a la IA para que las explique. Lo que ella no explica se muestra igual, y una cita que no está en el documento no se muestra. Para medir cuánto encuentra con la IA de verdad, desde `backend/`: `python -m scripts.measure_readings`. Usa documentos inventados y la clave de prueba.
 
-Al terminar de leer un documento, la IA propone los vencimientos que encuentra. Se guardan solo los que tienen una frase que está tal cual en el documento y de la que sale esa fecha: si hay que calcularla, la cuenta la hace el programa. Avisan recién cuando una persona los confirma, y dentro de la app: no se mandan correos. Los días se cuentan en hora de Argentina. `python -m scripts.measure_dates` mide con la IA verdadera cuántos encuentra.
+Al terminar de leer un documento, la IA propone los vencimientos que encuentra. Se guardan solo los que tienen una frase que está tal cual en el documento y de la que sale esa fecha: si hay que calcularla, la cuenta la hace el programa. Avisan recién cuando una persona los confirma, y dentro de la app: no se mandan correos. Los confirmados se pueden agregar a un calendario con un archivo `.ics`, que arma el navegador (`frontend/src/lib/calendar.ts`). Los días se cuentan en hora de Argentina. `python -m scripts.measure_dates` mide con la IA verdadera cuántos encuentra.
 
 Los Word y los PDF llevan la imagen de la empresa del momento en que se bajan, también los que ya estaban armados. Sin nada configurado, salen como siempre; el Excel no cambia. Si el color elegido es muy claro, los títulos salen más oscuros para que se lean.
 

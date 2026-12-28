@@ -483,11 +483,12 @@ export const getFilePreview = ({ path }: GeneratedFile) =>
   request<FilePreview>(`${path}/preview`);
 
 export async function downloadFile({ name, path }: GeneratedFile, format: FileFormat) {
-  await saveAs(await send(`${path}?format=${format}`), name.replace(/\w+$/, format));
+  const response = await send(`${path}?format=${format}`);
+  saveAs(await response.blob(), name.replace(/\w+$/, format));
 }
 
-async function saveAs(response: Response, name: string) {
-  const url = URL.createObjectURL(await response.blob());
+export function saveAs(content: Blob, name: string) {
+  const url = URL.createObjectURL(content);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -516,7 +517,8 @@ export async function downloadSample(
   format: "docx" | "pdf",
 ) {
   const path = `/companies/${companyId}/brand/sample?format=${format}`;
-  await saveAs(await send(path, { method: "POST", body: brandForm(data, logo) }), `Ejemplo.${format}`);
+  const response = await send(path, { method: "POST", body: brandForm(data, logo) });
+  saveAs(await response.blob(), `Ejemplo.${format}`);
 }
 
 function brandForm(data: BrandData, logo?: BrandLogo) {

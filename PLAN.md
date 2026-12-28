@@ -8,7 +8,7 @@ Rama de trabajo: `mejoras-empresa`. Escrito el 24/12/2026 sobre el commit `a46c1
 - [Cómo se trabaja](#cómo-se-trabaja)
 - [Lo que encontré en el código](#lo-que-encontré-en-el-código)
 - [Orden de las etapas](#orden-de-las-etapas)
-- Etapas: [0 Entorno](#0-entorno-de-pruebas) · [1 Copias](#1-copias-de-seguridad) · [2 Reemplazar](#2-reemplazar-documentos) · [3 Administradores](#3-varios-administradores) · [4 Actividad](#4-registro-de-actividad) · [5 Vencimientos](#5-aviso-de-vencimientos) · [6 Documentos enteros](#6-resumir-y-comparar-documentos-enteros) · [7 Imagen](#7-word-y-pdf-con-la-imagen-de-la-empresa) · [8 Chat](#8-chat) · [9 Google Drive](#9-google-drive-solo-planificado)
+- Etapas: [0 Entorno](#0-entorno-de-pruebas) · [1 Copias](#1-copias-de-seguridad) · [2 Reemplazar](#2-reemplazar-documentos) · [3 Administradores](#3-varios-administradores) · [4 Actividad](#4-registro-de-actividad) · [5 Vencimientos](#5-aviso-de-vencimientos) · [6 Documentos enteros](#6-resumir-y-comparar-documentos-enteros) · [7 Imagen](#7-word-y-pdf-con-la-imagen-de-la-empresa) · [8 Chat](#8-chat) · [9 Google Drive](#9-google-drive-solo-planificado) · [10 Calendario](#10-vencimientos-en-el-calendario)
 
 ## Decisiones que tenés que tomar
 
@@ -115,6 +115,7 @@ Condiciona cómo hay que hacer las cosas:
 | 8º | 5. Vencimientos | 2 | Al reemplazar un documento cambian sus fechas |
 | 9º | 7. Imagen de la empresa | 0 | Independiente |
 | — | 9. Google Drive | 2, 4 y D13 | Solo planificado |
+| 10º | 10. Calendario | 5 | Agregada el 28/12/2026 |
 
 ---
 
@@ -463,6 +464,24 @@ Punta a punta:
 **Punta a punta, con una cuenta de Google de prueba:** importar tres archivos, cambiar uno en Drive y ver la versión nueva en el chat; desconectar y comprobar que ya no sincroniza; intentar usar la conexión desde otra empresa.
 
 **Va a hacer falta:** un proyecto en Google Cloud, una cuenta de prueba y, para el uso público, un dominio propio con política de privacidad.
+
+---
+
+## 10. Vencimientos en el calendario
+
+Agregada el 28/12/2026, en la rama `calendario`. El aviso de la etapa 5 es dentro de la app: quien no entra no se entera. Con esto, cada persona se lleva los vencimientos al calendario que ya usa, sin depender del servicio de correo que falta. No cambia la base.
+
+- [x] **T10.1 Llevarlos al calendario**
+  1. Cada vencimiento confirmado que no pasó tiene "Agregar a mi calendario", y si hay más de uno, se pueden agregar todos juntos. Lo puede hacer cualquiera que los vea, no solo quien los confirma.
+  2. Descarga un archivo `.ics`, el formato que leen Google Calendar, Outlook y los teléfonos. Va como evento de todo el día, con un recordatorio a las 9 con la anticipación elegida; si ese día ya pasó, el mismo día que vence.
+  3. Lleva el título y el nombre del documento. La frase del documento no va: un calendario se puede compartir.
+  4. Un título con trampa no puede agregar invitados ni otros eventos.
+  5. **No se actualiza solo:** si después se corrige la fecha o alguien pierde el acceso, lo que ya está en su calendario queda como estaba. La pantalla lo avisa.
+  - Comprobado con un lector de calendarios independiente. Falta probarlo en Google Calendar, Outlook y un teléfono: Google no aclara si respeta los recordatorios de un archivo ni si actualiza un evento que se vuelve a agregar.
+
+Punta a punta:
+
+- **E2E-10** Confirmar un vencimiento y descargarlo; confirmar otro y descargar los dos, también con una persona que solo los puede ver. El que ya venció y el que falta confirmar no tienen botón.
 
 ---
 
