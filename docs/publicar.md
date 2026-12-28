@@ -13,6 +13,8 @@ Las claves se copian de tu computadora al panel de Render, y a ningún otro lado
 
 ## Antes de empezar
 
+Las tres cosas quedaron hechas el 28/12/2026: podés ir al paso 1. Están acá por si hay que repetirlo en otro proyecto.
+
 1. La migración `20261228210000_demo.sql` tiene que estar en la base verdadera.
 2. La demo tiene que estar cargada. Se carga desde tu computadora, **antes** de publicar la API. Desde `backend/`:
 

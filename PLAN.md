@@ -497,7 +497,7 @@ Agregada el 28/12/2026: la app va a estar en internet como proyecto personal, gr
   1. 240 pedidos por minuto para cada dirección, y en la demo 20 preguntas por día para cada una y 150 entre todos.
   2. La API no arranca publicada si no sabe de dónde sacar la dirección del visitante.
 - [x] **T11.3 Configuración para Render y Vercel.** Probada con el tamaño del plan gratis (512 MB y un décimo de procesador): leer un documento usa hasta 355 MB y tarda cerca de un minuto, y despertarse, más de uno. La web avisa y espera.
-- [ ] **T11.4 Publicarla.** Falta pasar esto a `main`, la migración `20261228210000_demo.sql` y la demo a la base verdadera, y los pasos de la guía. Al terminar, `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear.
+- [ ] **T11.4 Publicarla.** El 28/12/2026 se pasó a `main`, y la base verdadera ya tiene la migración `20261228210000_demo.sql` y la demo cargada: lo que había antes quedó igual. Faltan los pasos de la guía. Al terminar, `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear.
 
 Punta a punta:
 
