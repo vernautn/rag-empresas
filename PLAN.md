@@ -48,7 +48,7 @@ Esta compu tiene 2 núcleos y 12 GB de memoria. Alcanza para la copia local apag
 
 ## Cómo pasa a la app verdadera
 
-**Hecho el 28/12/2026.** Las etapas 0 a 8, salvo T1.5, están en `main`, y la app verdadera (`serve.py produccion`) se prende desde ahí. Su base ya tiene las diez migraciones que van de `20261224180500` a `20261227050000`: se comparó con la de pruebas y son iguales en tablas, reglas, funciones y permisos. No se perdió ningún dato.
+**Hecho el 28/12/2026.** Las etapas 0 a 8, salvo T1.5, y la 10 están en `main`, y la app verdadera (`serve.py produccion`) se prende desde ahí. Su base ya tiene las diez migraciones que van de `20261224180500` a `20261227050000`: se comparó con la de pruebas y son iguales en tablas, reglas, funciones y permisos. No se perdió ningún dato.
 
 Falta:
 
@@ -469,7 +469,7 @@ Punta a punta:
 
 ## 10. Vencimientos en el calendario
 
-Agregada el 28/12/2026, en la rama `calendario`. El aviso de la etapa 5 es dentro de la app: quien no entra no se entera. Con esto, cada persona se lleva los vencimientos al calendario que ya usa, sin depender del servicio de correo que falta. No cambia la base.
+Agregada el 28/12/2026, y desde ese día en `main`. El aviso de la etapa 5 es dentro de la app: quien no entra no se entera. Con esto, cada persona se lleva los vencimientos al calendario que ya usa, sin depender del servicio de correo que falta. No cambia la base.
 
 - [x] **T10.1 Llevarlos al calendario**
   1. Cada vencimiento confirmado que no pasó tiene "Agregar a mi calendario", y si hay más de uno, se pueden agregar todos juntos. Lo puede hacer cualquiera que los vea, no solo quien los confirma.
