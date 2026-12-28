@@ -11,10 +11,11 @@ from app.company_brand import router as brand_router
 from app.config import app_env, get_settings
 from app.conversations import router as conversations_router
 from app.dates import router as dates_router
+from app.demo import forget_visitors
 from app.documents import fail_interrupted
 from app.documents import router as documents_router
 from app.folders import router as folders_router
-from app.limits import BodyLimit, SecurityHeaders
+from app.limits import BodyLimit, RateLimit, SecurityHeaders
 from app.people import router as people_router
 from app.questions import router as questions_router
 from app.readings import TooLong
@@ -29,12 +30,15 @@ settings = get_settings()
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Antes de recibir pedidos: lo que está sin terminar es de antes, y no algo recién subido.
     fail_interrupted()
+    forget_visitors()
     yield
 
 
 # Sin la documentación automática, que le muestra a cualquiera todas las rutas.
 app = FastAPI(title="RAG Empresas API", version="0.1.0", openapi_url=None, lifespan=lifespan)
 app.add_middleware(BodyLimit)
+if settings.client_ip_header:  # En esta computadora, todos los pedidos son de la misma persona.
+    app.add_middleware(RateLimit)
 app.add_middleware(SecurityHeaders)
 app.add_middleware(
     CORSMiddleware,

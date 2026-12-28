@@ -20,6 +20,7 @@ from dotenv import dotenv_values
 from app import config
 from app.config import NO_GEMINI_KEY
 from app.db import get_supabase
+from scripts import demo
 from scripts.backup_tools import Supabase
 from scripts.sample_data import load
 
@@ -45,9 +46,22 @@ def create() -> None:
     config.get_settings.cache_clear()
     get_supabase.cache_clear()
     load(get_supabase(), status["DB_URL"])
-    print("\nListo. Cómo prender la app de pruebas: ver README.md.")
+    load_demo()
+    print("\nListo. Cómo prender la app de pruebas: ver docs/desarrollo.md.")
     if config.get_settings().gemini_api_key.get_secret_value() == NO_GEMINI_KEY:
         print("Falta GEMINI_API_KEY en backend/.env.pruebas: sin ella no se puede preguntar.")
+
+
+def load_demo() -> None:
+    """Con la IA simulada, para no gastar cupo. Con la verdadera la carga scripts/demo.py."""
+    os.environ["SIMULATED_AI"] = "true"
+    config.get_settings.cache_clear()
+    try:
+        if failed := demo.load():
+            sys.exit(f"No se pudieron leer los documentos de la demo: {', '.join(failed)}")
+    finally:
+        del os.environ["SIMULATED_AI"]
+        config.get_settings.cache_clear()
 
 
 def require_this_computer() -> None:
@@ -82,6 +96,7 @@ def write_keys(status: dict[str, str]) -> None:
         "NEXT_PUBLIC_SUPABASE_URL": url,
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": status["PUBLISHABLE_KEY"],
         "NEXT_PUBLIC_API_URL": "http://localhost:8010",
+        "NEXT_PUBLIC_DEMO": "true",
     }
     for file, keys in (
         (backend, backend_keys),
@@ -141,7 +156,7 @@ def run(*command: str, quiet: bool = False) -> str:
             check=True,
         )
     except FileNotFoundError:
-        sys.exit(f"No se encontró {command[0]}. Ver qué hay que instalar en README.md.")
+        sys.exit(f"No se encontró {command[0]}. Ver qué hay que instalar en docs/desarrollo.md.")
     except subprocess.CalledProcessError as error:
         sys.exit(f"Falló «{' '.join(command)}» (código {error.returncode}).")
     return (result.stdout or "").strip()

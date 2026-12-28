@@ -203,7 +203,7 @@ def make_member(
         "company_id": company_id,
         "user_id": user_id,
         "role": role,
-        "companies": {"id": company_id, "name": name},
+        "companies": {"id": company_id, "name": name, "is_demo": False},
     }
 
 
@@ -231,6 +231,7 @@ class FakeSupabase:
         self.quotas = {"questions": 500, "files": 50, "documents": 200, "readings": 30}
         self.used = dict.fromkeys(self.quotas, 0)
         self.unconfirmed: set[str] = set()
+        self.visitors: set[str] = set()  # Los que entraron a la demo sin crear una cuenta.
         self.files: dict[str, bytes] = {}
         self.failures: set[tuple[str, str]] = set()
         self.auth = SimpleNamespace(get_user=self._get_user)
@@ -583,6 +584,14 @@ class FakeSupabase:
     def _rpc_remove_member(self, company_id: str, user_id: str, actor_id: str) -> str:
         return self._rpc_set_member_role(company_id, user_id, actor_id, None)
 
+    def _rpc_join_demo(self, user_id: str) -> bool:
+        members = self.tables["company_members"]
+        demo = next((m["companies"] for m in members if m["companies"]["is_demo"]), None)
+        if demo and not any((m["companies"], m["user_id"]) == (demo, user_id) for m in members):
+            member = make_member(demo["id"], user_id, demo["name"], "member")
+            members.append(member | {"companies": demo})
+        return demo is not None
+
     def _rpc_get_usage(self, company_id: str) -> list[dict]:
         return [
             {"plan": "Inicial", "kind": k, "used": n, "quota": self.quotas[k], "renews_on": "2027-01-01"}
@@ -689,7 +698,10 @@ class FakeSupabase:
         confirmed = None if user_id in self.unconfirmed else "2026-01-01"
         return SimpleNamespace(
             user=SimpleNamespace(
-                id=user_id, email=self._email(user_id), email_confirmed_at=confirmed
+                id=user_id,
+                email=self._email(user_id),
+                email_confirmed_at=confirmed,
+                is_anonymous=user_id in self.visitors,
             )
         )
 

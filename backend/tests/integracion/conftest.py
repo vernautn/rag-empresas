@@ -1,4 +1,4 @@
-"""Tests contra la base de pruebas, con las claves de `backend/.env.pruebas`. Ver README.md."""
+"""Tests contra la base de pruebas, con las claves de `backend/.env.pruebas`. Ver docs/desarrollo.md."""
 
 import os
 from collections.abc import Iterator

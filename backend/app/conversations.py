@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Path, Response
 from pydantic import BaseModel, StringConstraints
 from supabase import Client, PostgrestAPIError
 
-from app.auth import Membership, MembershipDep, SupabaseDep
+from app.auth import Membership, MembershipDep, SupabaseDep, open_to_visitors
 from app.company_brand import load_brand
 from app.db import FOREIGN_KEY_VIOLATION
 from app.documents import current_documents
@@ -111,6 +111,7 @@ def list_conversations(membership: MembershipDep, supabase: SupabaseDep) -> list
 
 
 @router.post("/search", response_model=list[FoundConversation])
+@open_to_visitors
 def search_conversations(
     body: Search, membership: MembershipDep, supabase: SupabaseDep
 ) -> list[dict]:
@@ -123,6 +124,7 @@ def search_conversations(
 
 
 @router.patch("/{conversation_id}", status_code=204)
+@open_to_visitors
 def rename_conversation(
     conversation_id: UUID, body: Rename, membership: MembershipDep, supabase: SupabaseDep
 ) -> None:
@@ -228,6 +230,7 @@ def _find_file(
 
 
 @router.delete("/{conversation_id}", status_code=204)
+@open_to_visitors
 def delete_conversation(
     conversation_id: UUID, membership: MembershipDep, supabase: SupabaseDep
 ) -> None:

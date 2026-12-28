@@ -2,7 +2,13 @@ import { supabase } from "./supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Company = { id: string; name: string; is_admin: boolean };
+export type Company = {
+  id: string;
+  name: string;
+  is_admin: boolean;
+  /** Es la demo: se puede mirar y preguntar, pero no cambiar nada. */
+  only_look: boolean;
+};
 
 export type CompanyDocument = {
   id: string;
@@ -266,6 +272,19 @@ export function errorMessage(error: unknown): string {
   return error instanceof ApiError
     ? error.message
     : "Algo falló. Probá de nuevo en unos segundos.";
+}
+
+const WAKE_UP_MS = 180_000;
+
+/** Donde está publicada, la API se apaga si nadie la usa y puede tardar un par de minutos en prender. */
+export async function waitForServer(): Promise<void> {
+  const giveUp = Date.now() + WAKE_UP_MS;
+  while (Date.now() < giveUp) {
+    const response = await fetch(`${API_URL}/health`).catch(() => null);
+    if (response?.ok) return;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  // Sigue sin prender: el error lo muestra el pedido que venga después.
 }
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {

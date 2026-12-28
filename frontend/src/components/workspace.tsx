@@ -162,6 +162,8 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
     void upload([...event.dataTransfer.files]);
   }
 
+  // En la demo no se puede cambiar nada: ahí no hay cómo subir archivos.
+  const onFiles = company.only_look ? undefined : upload;
   // Todavía no se preguntó nada: la pantalla de inicio del chat.
   const starting = view === "chat" && !activeKey;
 
@@ -204,7 +206,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
 
       <main
         onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
+          if (!onFiles || !event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
           setDragging(true);
         }}
@@ -264,7 +266,8 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
             scope={scope}
             attachedIds={attachedIds}
             shown={shown}
-            onFiles={upload}
+            isDemo={company.only_look}
+            onFiles={onFiles}
             onScope={(ids) =>
               activeKey ? chats.setDocumentIds(activeKey, ids) : setNewScope(ids)
             }
@@ -285,7 +288,7 @@ export function Workspace({ company, companies, user, onSelectCompany }: Props) 
               setFolderId(id);
               store.clearRejected();
             }}
-            onFiles={upload}
+            onFiles={onFiles}
             onRemove={removeDocument}
             dates={dates.found?.dates ?? []}
             onOpenDates={() => open("dates")}

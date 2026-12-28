@@ -30,6 +30,17 @@ if (isTest) {
   }
 }
 
+// Sin estas, la web publicada buscaría la API en la computadora de quien la visita.
+for (const name of [
+  "NEXT_PUBLIC_API_URL",
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+]) {
+  if (process.env.VERCEL && !process.env[name]) {
+    throw new Error(`Falta ${name} en Vercel, en Environment Variables. Ver docs/publicar.md.`);
+  }
+}
+
 // La página solo puede hablar con su propio servidor, la API y Supabase: si algún día se colara
 // código ajeno, no podría mandar los datos a otro lado.
 const connections = [

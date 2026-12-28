@@ -9,6 +9,8 @@ const MESSAGES: Record<string, string> = {
   same_password: "Esa ya es tu contraseña. Elegí una distinta.",
   email_address_invalid: "Ese correo no es válido. Revisá que esté bien escrito.",
   signup_disabled: "El registro está cerrado por ahora.",
+  email_address_not_authorized: "Por ahora no se pueden crear cuentas nuevas.",
+  anonymous_provider_disabled: "La demo no está disponible por ahora.",
   over_email_send_rate_limit: "Se mandaron muchos correos seguidos. Probá de nuevo en una hora.",
   over_request_rate_limit: "Hubo muchos intentos seguidos. Esperá unos minutos.",
   otp_expired: "Ese enlace venció o ya se usó. Pedí uno nuevo.",

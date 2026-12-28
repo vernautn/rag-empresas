@@ -26,6 +26,7 @@ class Computer:
         self.status = dict(STATUS)
         self.commands: list[str] = []
         self.loaded = 0
+        self.demo: list[bool] = []
 
     def run(self, *command: str, **_options) -> str:
         line = " ".join([Path(command[0]).stem, *command[1:]])
@@ -38,6 +39,10 @@ class Computer:
         return [line for line in self.commands if "context inspect" not in line]
 
 
+def simulated() -> bool:
+    return config.get_settings().simulated_ai
+
+
 @pytest.fixture
 def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Computer:
     computer = Computer()
@@ -47,6 +52,7 @@ def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Computer:
     monkeypatch.setattr(config, "BACKEND", tmp_path / "backend")
     monkeypatch.setattr(local_env, "run", computer.run)
     monkeypatch.setattr(local_env, "load", lambda _db, _url: setattr(computer, "loaded", 1))
+    monkeypatch.setattr(local_env.demo, "load", lambda: computer.demo.append(simulated()) or [])
     for name in config.Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
     config.get_settings.cache_clear()
@@ -67,8 +73,11 @@ def test_create_writes_the_local_keys(computer: Computer) -> None:
         "NEXT_PUBLIC_SUPABASE_URL": STATUS["API_URL"],
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": STATUS["PUBLISHABLE_KEY"],
         "NEXT_PUBLIC_API_URL": "http://localhost:8010",
+        "NEXT_PUBLIC_DEMO": "true",
     }
     assert computer.loaded
+    # La demo se carga con la IA simulada, y nada más que la demo.
+    assert (computer.demo, simulated()) == ([True], False)
 
 
 def test_create_keeps_what_the_user_wrote(computer: Computer) -> None:

@@ -227,7 +227,8 @@ def test_accepting_says_the_real_role(
     invited = client.post(url, json={"email": dani.email}, headers=ana.headers).json()
     world.join(company, dani, "admin")  # Entró por otro lado antes de contestar.
     accepted = client.post(f"/invitations/{invited['id']}/accept", headers=dani.headers)
-    assert accepted.json() == {"id": company.id, "name": world.tag, "is_admin": True}
+    company_now = {"id": company.id, "name": world.tag, "is_admin": True, "only_look": False}
+    assert accepted.json() == company_now
     assert roles(world, company)[dani.id] == "admin"
 
 

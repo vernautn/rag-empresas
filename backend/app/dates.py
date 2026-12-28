@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from app.auth import AdminDep, Membership, MembershipDep, SupabaseDep
+from app.auth import AdminDep, Membership, MembershipDep, SupabaseDep, open_to_visitors
 from app.conversations import ShortText
 from app.date_text import today
 
@@ -84,6 +84,7 @@ def review_date(
 
 
 @router.post("/dates/seen", status_code=204)
+@open_to_visitors
 def see_dates(body: SeenDates, membership: MembershipDep, supabase: SupabaseDep) -> None:
     """No vuelven a avisarle a esa persona, ni en otro navegador."""
     supabase.rpc("see_dates", _whose(membership) | {"p_date_ids": body.date_ids}).execute()

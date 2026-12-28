@@ -56,7 +56,8 @@ def test_only_that_email_can_use_it(
     assert received(client, caro) == [invitation]
     accepted = client.post(f"/invitations/{invitation}/accept", headers=caro.headers)
     assert accepted.status_code == 200
-    assert companies(client, caro) == [{"id": company.id, "name": world.tag, "is_admin": False}]
+    joined = {"id": company.id, "name": world.tag, "is_admin": False, "only_look": False}
+    assert companies(client, caro) == [joined]
 
 
 def test_accepting_many_times_at_once_enters_once(

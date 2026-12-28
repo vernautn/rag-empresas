@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from supabase import Client
 
 from app.ai import AIDep, AIError, GeminiAI
-from app.auth import Membership, MembershipDep, SupabaseDep
+from app.auth import Membership, MembershipDep, SupabaseDep, open_to_visitors
 from app.conversations import (
     Offer,
     SavedExchange,
@@ -19,7 +19,7 @@ from app.conversations import (
 )
 from app.documents import current_documents
 from app.file_requests import create_file
-from app.limits import SlowRequest
+from app.limits import DemoQuestion, SlowRequest
 from app.readings import Choice, Task, TooLong, answer_reading, read_documents
 from app.streaming import OnText, stream
 from app.usage import quota, recorded, refund
@@ -43,14 +43,16 @@ class Question(BaseModel):
     document_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)] | None = None
 
 
-@router.post("", response_model=SavedExchange, dependencies=[SlowRequest])
+@router.post("", response_model=SavedExchange, dependencies=[DemoQuestion, SlowRequest])
+@open_to_visitors
 def ask_question(
     body: Question, membership: MembershipDep, supabase: SupabaseDep, ai: AIDep
 ) -> dict:
     return _ask(body, membership, supabase, ai)
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[DemoQuestion])
+@open_to_visitors
 async def stream_question(
     body: Question, membership: MembershipDep, supabase: SupabaseDep, ai: AIDep
 ) -> StreamingResponse:

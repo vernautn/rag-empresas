@@ -250,3 +250,17 @@ print(json.dumps([main.__file__, *([a.status_code, a.json()] for a in answers)])
     used, *answers = json.loads(result.stdout)
     assert Path(used).is_relative_to(server)  # La copia, y no el servidor verdadero.
     assert answers == [environment, [200, {"status": "ok"}]]
+
+
+def test_a_published_api_needs_to_know_who_asks(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_ENV", "produccion")
+    keys = {"url": "https://inventado.supabase.co", "FRONTEND_ORIGIN": "https://demo.example.com/"}
+    write_keys(folder / ".env", **keys)
+    with pytest.raises(RuntimeError, match="CLIENT_IP_HEADER"):
+        config.get_settings()
+
+    write_keys(folder / ".env", **keys, CLIENT_IP_HEADER="CF-Connecting-IP")
+    # Como la manda el navegador.
+    assert config.get_settings().frontend_origin == "https://demo.example.com"

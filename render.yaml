@@ -1,0 +1,32 @@
+# La API en Render, con el plan gratis. Los pasos están en docs/publicar.md.
+# Las claves no van acá: con "sync: false", Render las pide al crear el servicio.
+services:
+  - type: web
+    name: rag-empresas-api
+    runtime: python
+    plan: free
+    region: virginia # La más cercana a la base, de las que hay.
+    branch: main
+    rootDir: backend
+    autoDeployTrigger: checksPass # Solo lo que pasó todas las pruebas en GitHub.
+    # Compilar ahora ahorra tiempo cada vez que se despierta.
+    buildCommand: pip install -r requirements.txt && python -m compileall -q app
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-server-header
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.14" # La misma que en .github/workflows/pruebas.yml.
+      - key: APP_ENV
+        value: produccion
+      - key: SUPABASE_URL
+        value: https://cdxdhwmzuhavvqspccug.supabase.co
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN # La dirección de la web en Vercel.
+        sync: false
+      # Delante de Render está Cloudflare, que pone acá la dirección de quien pide. La otra
+      # cabecera conocida, X-Forwarded-For, la puede inventar cualquiera.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP

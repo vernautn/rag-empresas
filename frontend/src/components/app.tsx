@@ -8,8 +8,10 @@ import {
   listCompanies,
   listInvitations,
   type ReceivedInvitation,
+  waitForServer,
 } from "@/lib/api";
 import { authMessage } from "@/lib/auth-errors";
+import { DEMO } from "@/lib/demo";
 import { cameToResetPassword, linkErrorCode, supabase } from "@/lib/supabase";
 import { AuthForm } from "./auth-form";
 import { CardScreen } from "./card-screen";
@@ -56,13 +58,12 @@ function SignedIn({ user }: { user: User }) {
   const [error, setError] = useState<string>();
 
   const load = useCallback(() => {
-    Promise.all([listCompanies(), listInvitations()]).then(
-      ([companies, invitations]) => {
-        setError(undefined);
-        setAccount({ companies, invitations });
-      },
-      (cause) => setError(errorMessage(cause)),
-    );
+    (DEMO ? waitForServer() : Promise.resolve())
+      .then(() => Promise.all([listCompanies(), listInvitations()]))
+      .then(
+        ([companies, invitations]) => setAccount({ companies, invitations }),
+        (cause) => setError(errorMessage(cause)),
+      );
   }, []);
   useEffect(load, [load]);
 
@@ -98,7 +99,14 @@ function SignedIn({ user }: { user: User }) {
       <CardScreen>
         <p role="alert">{error}</p>
         <div className="mt-5 flex items-center gap-5">
-          <button type="button" className="button" onClick={load}>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setError(undefined);
+              load();
+            }}
+          >
             Reintentar
           </button>
           <SignOutButton />
@@ -106,7 +114,7 @@ function SignedIn({ user }: { user: User }) {
       </CardScreen>
     );
   }
-  if (!account) return <Notice>Cargando tus empresas…</Notice>;
+  if (!account) return <Loading />;
 
   const { companies, invitations } = account;
   if (invitations.length > 0) {
@@ -162,7 +170,7 @@ function whatChanged(before: Company, companies: Company[]): string | undefined 
   if (!before.is_admin && after.is_admin) return `Ahora administrás ${before.name}.`;
 }
 
-export function SignOutButton() {
+export function SignOutButton({ label = "Cerrar sesión" }: { label?: string }) {
   return (
     <button
       type="button"
@@ -170,8 +178,26 @@ export function SignOutButton() {
       onClick={() => supabase.auth.signOut({ scope: "local" })}
     >
       <Icon name="exit" />
-      Cerrar sesión
+      {label}
     </button>
+  );
+}
+
+/** Si tarda, en la app publicada es porque el servidor estaba apagado. */
+function Loading() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), 4000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <Notice>
+      <span role="status">
+        {DEMO && late
+          ? "El servidor estaba dormido. Puede tardar un par de minutos en despertar…"
+          : "Cargando…"}
+      </span>
+    </Notice>
   );
 }
 

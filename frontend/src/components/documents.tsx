@@ -18,7 +18,8 @@ type Props = {
   folderId?: string;
   dates: DocumentDate[];
   onOpenFolder: (id?: string) => void;
-  onFiles: (files: File[]) => void;
+  /** Sin esto, es la demo: se miran, pero no se cambian. */
+  onFiles?: (files: File[]) => void;
   onRemove: (id: string) => Promise<void>;
   onOpenDates: () => void;
 };
@@ -50,28 +51,36 @@ export function Documents(props: Props) {
       <div className="mx-auto max-w-2xl animate-rise py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-4xl font-bold">Documentos</h1>
-          <UploadButton
-            label={folder ? `Subir documentos a ${folder.name}` : "Subir documentos"}
-            disabled={Boolean(uploading)}
-            onFiles={onFiles}
-            className="button"
-          >
-            {uploading ? "Subiendo…" : "Subir documentos"}
-          </UploadButton>
-        </div>
-        <p className="mt-3 text-faded">
-          PDF, Word, Excel, PowerPoint, CSV, TXT o imágenes de hasta 20 MB.{" "}
-          {folder ? (
-            <>
-              Lo que subas ahora va a {folder.name}:{" "}
-              {folder.restricted
-                ? "lo ven quienes administran la empresa y las personas elegidas."
-                : "lo ve toda la empresa."}
-            </>
-          ) : (
-            "Lo que subas acá lo ve toda la empresa."
+          {onFiles && (
+            <UploadButton
+              label={folder ? `Subir documentos a ${folder.name}` : "Subir documentos"}
+              disabled={Boolean(uploading)}
+              onFiles={onFiles}
+              className="button"
+            >
+              {uploading ? "Subiendo…" : "Subir documentos"}
+            </UploadButton>
           )}
-        </p>
+        </div>
+        {onFiles ? (
+          <p className="mt-3 text-faded">
+            PDF, Word, Excel, PowerPoint, CSV, TXT o imágenes de hasta 20 MB.{" "}
+            {folder ? (
+              <>
+                Lo que subas ahora va a {folder.name}:{" "}
+                {folder.restricted
+                  ? "lo ven quienes administran la empresa y las personas elegidas."
+                  : "lo ve toda la empresa."}
+              </>
+            ) : (
+              "Lo que subas acá lo ve toda la empresa."
+            )}
+          </p>
+        ) : (
+          <p className="mt-3 text-faded">
+            Son inventados. En la demo podés preguntar sobre ellos, pero no subir otros ni cambiarlos.
+          </p>
+        )}
 
         {(folders.length > 0 || isAdmin) && (
           <div role="group" aria-label="Carpetas" className="mt-6 flex flex-wrap gap-2">

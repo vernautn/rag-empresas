@@ -151,10 +151,10 @@ export function Sidebar(props: Props) {
           <p className="truncate font-bold">{company.name}</p>
         )}
         <p className="truncate text-sm text-faded" title={email}>
-          {email}
+          {email || "Visitante de la demo"}
         </p>
         <div className="mt-2 text-sm">
-          <SignOutButton />
+          <SignOutButton label={email ? undefined : "Salir de la demo"} />
         </div>
       </div>
     </aside>

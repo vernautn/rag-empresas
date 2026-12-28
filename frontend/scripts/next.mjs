@@ -19,7 +19,7 @@ process.env.APP_ENV = environment;
 
 if (environment === "pruebas") {
   if (!existsSync(".env.pruebas")) {
-    stop("Falta frontend/.env.pruebas. Lo escribe el comando que crea el entorno: ver README.md.");
+    stop("Falta frontend/.env.pruebas. Lo escribe el comando que crea el entorno: ver docs/desarrollo.md.");
   }
   // Lo que ya está definido al arrancar le gana a .env.local, que apunta a producción.
   process.loadEnvFile(".env.pruebas");

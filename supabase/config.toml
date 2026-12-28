@@ -22,6 +22,10 @@ additional_redirect_urls = ["http://localhost:3010", "http://localhost:3010/**"]
 # Las mismas reglas que el proyecto real, y que frontend/src/lib/password.ts.
 minimum_password_length = 8
 password_requirements = "letters_digits"
+enable_anonymous_sign_ins = true # Los visitantes de la demo.
+
+[auth.rate_limit]
+anonymous_users = 1000 # Por hora. Son 30 en el proyecto real, y las pruebas salen todas de acá.
 
 [auth.email]
 enable_confirmations = true

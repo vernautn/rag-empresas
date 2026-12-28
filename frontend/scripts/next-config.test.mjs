@@ -18,7 +18,10 @@ const REAL_KEYS = {
 };
 
 /** Compila una carpeta sin páginas: solo llega a quejarse de eso si la configuración pasó. */
-function build(t, { testKeys = TEST_KEYS, realKeys = REAL_KEYS, env = {} }) {
+function build(
+  t,
+  { testKeys = TEST_KEYS, realKeys = REAL_KEYS, env = {}, environment = "pruebas" },
+) {
   const folder = mkdtempSync(join(tmpdir(), "next-config-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const write = (name, keys) =>
@@ -27,9 +30,11 @@ function build(t, { testKeys = TEST_KEYS, realKeys = REAL_KEYS, env = {} }) {
   write(".env.local", realKeys);
   copyFileSync(join(import.meta.dirname, "..", "next.config.ts"), join(folder, "next.config.ts"));
 
-  const inherited = Object.entries(process.env).filter(([name]) => !/^(APP_ENV|NEXT_)/.test(name));
+  const inherited = Object.entries(process.env).filter(
+    ([name]) => !/^(APP_ENV|NEXT_|VERCEL)/.test(name),
+  );
   const script = join(import.meta.dirname, "next.mjs");
-  const { stdout, stderr } = spawnSync(process.execPath, [script, "pruebas", "build"], {
+  const { stdout, stderr } = spawnSync(process.execPath, [script, environment, "build"], {
     cwd: folder,
     encoding: "utf8",
     env: { ...Object.fromEntries(inherited), NEXT_TELEMETRY_DISABLED: "1", ...env },
@@ -70,5 +75,17 @@ test("aunque estén en .env.pruebas, las direcciones tienen que ser de esta comp
     const output = build(t, { testKeys: { ...TEST_KEYS, [name]: url } });
     assert.doesNotMatch(output, PASSED);
     assert.match(output, new RegExp(name));
+  }
+});
+
+test("publicada en Vercel, no compila si falta una dirección", (t) => {
+  const published = { environment: "produccion", env: { VERCEL: "1" } };
+  assert.match(build(t, published), PASSED);
+  for (const name of Object.keys(REAL_KEYS)) {
+    const realKeys = { ...REAL_KEYS };
+    delete realKeys[name];
+    const output = build(t, { ...published, realKeys });
+    assert.doesNotMatch(output, PASSED);
+    assert.match(output, new RegExp(`Falta ${name} en Vercel`));
   }
 });

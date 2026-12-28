@@ -12,11 +12,12 @@ from pydantic import BaseModel, Field, model_validator
 from supabase import Client
 
 from app.ai import AIDep, AIError, Change, GeminiAI, Overview
-from app.auth import Membership, MembershipDep, SupabaseDep
+from app.auth import Membership, MembershipDep, SupabaseDep, open_to_visitors
 from app.chunking import without_head
 from app.conversations import SavedExchange, require_conversation, save_exchange
 from app.documents import current_documents
 from app.file_requests import MAX_SHOWN_SOURCES
+from app.limits import DemoQuestion
 from app.pages import page_label
 from app.streaming import OnText, stream
 from app.usage import quota, recorded
@@ -105,7 +106,8 @@ def get_readings_left(membership: MembershipDep, supabase: SupabaseDep) -> dict:
     return {"left": max(limit["quota"] - limit["used"], 0), "quota": limit["quota"]}
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[DemoQuestion])
+@open_to_visitors
 async def stream_reading(
     body: ReadingRequest, membership: MembershipDep, supabase: SupabaseDep, ai: AIDep
 ) -> StreamingResponse:

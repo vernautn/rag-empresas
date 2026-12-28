@@ -18,7 +18,7 @@ type Props = {
   /** Los que se subieron desde el chat, para mostrar cómo van. */
   attachedIds: string[];
   busy: boolean;
-  onFiles: (files: File[]) => void;
+  onFiles?: (files: File[]) => void;
   onScope: (ids: string[]) => void;
   onAsk: (question: string) => void;
   onRead: (reading: ReadingChoice[]) => void;
@@ -114,14 +114,16 @@ export function Composer(props: Props) {
         className="field-sizing-content max-h-60 min-h-14 w-full resize-none bg-transparent px-1.5 py-1 outline-none placeholder:text-faded"
       />
       <div className="mt-1 flex items-center gap-2">
-        <UploadButton
-          label="Subir documentos para toda la empresa"
-          disabled={Boolean(store.uploading)}
-          onFiles={onFiles}
-          className="icon-button size-11 rounded-full bg-page disabled:opacity-50"
-        >
-          <Icon name="plus" />
-        </UploadButton>
+        {onFiles && (
+          <UploadButton
+            label="Subir documentos para toda la empresa"
+            disabled={Boolean(store.uploading)}
+            onFiles={onFiles}
+            className="icon-button size-11 rounded-full bg-page disabled:opacity-50"
+          >
+            <Icon name="plus" />
+          </UploadButton>
+        )}
         <button
           type="button"
           aria-expanded={picking}

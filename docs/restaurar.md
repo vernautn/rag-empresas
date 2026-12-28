@@ -11,7 +11,7 @@ Qué hacer si se perdieron los datos: se borró algo importante, el proyecto de 
 1. La **clave de cifrado** de las copias (`BACKUP_PASSWORD`). Sin ella las copias no se pueden abrir, y nadie la puede recuperar.
 2. Los cuatro datos del **depósito** donde están las copias: dirección, nombre, y las dos partes de la clave.
 3. Tu usuario de **Supabase**.
-4. Una computadora con el proyecto instalado y **Docker Desktop** abierto. Si es una nueva, seguí antes [Instalar](../README.md#instalar) en el README.
+4. Una computadora con el proyecto instalado y **Docker Desktop** abierto. Si es una nueva, seguí antes [Instalar](desarrollo.md#instalar).
 
 Los comandos se escriben en PowerShell, desde la carpeta `backend` del proyecto.
 
