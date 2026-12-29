@@ -6,10 +6,12 @@ from supabase import Client
 
 from app.ai import GeminiAI
 from app.auth import Membership
+from app.date_text import today
+from app.dates import confirmed_dates
 from app.documents import current_documents
 from app.files import FileFormat, GeneratedFile, cited_numbers
 from app.pages import page_label
-from app.whole_documents import in_reading_order, read_chunks
+from app.whole_documents import WholeDocument, in_reading_order, read_chunks
 
 # Cerca de 60 mil tokens: entra holgado en el límite por minuto del plan gratis de Gemini.
 MAX_CHARS = 200_000
@@ -37,7 +39,8 @@ def create_file(
     document_ids: list[str] | None,
 ) -> FileAnswer:
     fragments, partial = _read_documents(supabase, membership, embedding, document_ids)
-    content = ai.build_file(request, fragments, file_format)
+    due_dates = _due_dates(supabase, membership, fragments)
+    content = ai.build_file(request, fragments, file_format, today(), due_dates)
     cited = [n for n in cited_numbers(content) if 1 <= n <= len(fragments)]
     if not cited:
         # Sin ninguna fuente, el archivo estaría vacío o inventado.
@@ -64,6 +67,27 @@ def create_file(
         by_page.setdefault((fragment["document_id"], fragment["page_number"]), fragment)
     used = {fragments[number - 1]["document_id"] for number in cited} | set(partial)
     return FileAnswer(answer, list(by_page.values())[:MAX_SHOWN_SOURCES], file, used)
+
+
+def _due_dates(supabase: Client, membership: Membership, fragments: list[dict]) -> list[dict]:
+    """Los vencimientos confirmados de lo que se leyó, y en qué fragmento está cada uno.
+
+    La IA sola se saltea algunos: los que hay que calcular no están escritos en ningún lado.
+    """
+    found = []
+    for row in confirmed_dates(supabase, membership):
+        read = [f for f in fragments if f["document_id"] == row["document_id"]]
+        passage = WholeDocument(row["document_id"], row["filename"], read).find(row["quote"])
+        if passage:
+            found.append(
+                {
+                    "date": row["due_on"],
+                    "title": row["title"],
+                    "document": row["filename"],
+                    "fragment": fragments.index(passage.fragment) + 1,
+                }
+            )
+    return found
 
 
 def _label(fragment: dict) -> str:

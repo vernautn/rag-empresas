@@ -12,6 +12,7 @@ from app.ai import EMBEDDING_DIMENSIONS, GeminiAI, get_ai
 from app.main import app
 from app.simulated_ai import SimulatedAI
 from tests.conftest import AUTH_A, COMPANY_A
+from tests.helpers import FakeSupabase
 
 COMPANY = f"/companies/{COMPANY_A}"
 DOCUMENTS = {
@@ -75,6 +76,24 @@ def test_builds_files_with_the_documents(
         content = simulated.get(file["path"], headers=AUTH_A).content
         rows = [row[:2] for row in load_workbook(BytesIO(content)).active.values]
         assert ("Tornillo", "125") in rows
+
+
+def test_a_file_about_due_dates_has_the_confirmed_ones(
+    simulated: TestClient, db: FakeSupabase
+) -> None:
+    question = "Armame un Excel con los vencimientos"
+
+    def cells() -> list[str]:
+        path = ask(simulated, question)["file"]["path"]
+        content = simulated.get(path, headers=AUTH_A).content
+        return [row[0] for row in load_workbook(BytesIO(content)).active.values][1:]
+
+    assert "Tornillo" in cells()  # Sin ninguno, los renglones de siempre.
+    due = {"due_on": "2028-01-01", "title": "Aviso", "quote": "La oficina abre a las 9."}
+    document = db.tables["documents"][0]["id"]
+    row = {"company_id": COMPANY_A, "document_id": document, "status": "confirmed"}
+    db.tables["document_dates"] = [row | due]
+    assert cells() == ["2028-01-01"]
 
 
 def test_the_same_words_are_closer() -> None:

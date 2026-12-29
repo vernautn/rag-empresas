@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import httpx
@@ -121,6 +122,23 @@ def test_transcribe_returns_text_and_rejects_truncated_output() -> None:
     cut = make_ai(generate_content=lambda **_: make_response('{"text": "Ho'))
     with pytest.raises(AIError):
         cut.transcribe(b"imagen", "image/jpeg")
+
+
+def test_a_file_is_asked_with_the_due_dates_only_if_there_are() -> None:
+    asked: list[dict] = []
+
+    def generate_content(*, contents, **_kwargs):
+        asked.append(json.loads(contents))
+        return make_response('{"title": "A", "summary": "B", "sheets": []}')
+
+    fragments = [{"filename": "a.txt", "page_number": None, "content": "Hola"}]
+    due = {"date": "2028-01-01", "title": "Aviso", "document": "a.txt", "fragment": 1}
+    for due_dates in ([due], []):
+        make_ai(generate_content=generate_content).build_file(
+            "Los vencimientos", fragments, "xlsx", date(2027, 1, 2), due_dates
+        )
+    assert (asked[0]["today"], asked[0]["due_dates"]) == ("2027-01-02", [due])
+    assert asked[1].keys() == {"request", "fragments"}
 
 
 def writing(*parts: str | Exception) -> GeminiAI:

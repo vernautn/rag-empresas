@@ -10,7 +10,7 @@ from app.ai import FoundDate
 from app.date_text import today
 from app.documents import fail_interrupted
 from tests.helpers import FakeAI
-from tests.integracion.world import Company, Person, World
+from tests.integracion.world import WORD, Company, Person, World
 
 DUE = date(2028, 3, 1)
 END = "El alquiler vence el 01/03/2028."
@@ -159,6 +159,41 @@ def test_only_who_sees_the_document_now(world: World, clock: list[date]) -> None
     )
     assert seen(world, dani, company) == []
     assert world.client.post(f"{url}/dates", headers=dani.headers).status_code == 404
+
+
+def test_a_file_only_has_the_dates_that_person_can_see(
+    world: World, ai: FakeAI, clock: list[date]
+) -> None:
+    ana, caro, dani, eva = (world.person(name) for name in ("ana", "caro", "dani", "eva"))
+    company, other = world.company(ana, caro, dani), world.company(eva)
+    folder = world.folder(ana, company, "Dirección", caro)
+    policy = proposal("El seguro vence el 10/05/2028.", date(2028, 5, 10), "Vence el seguro")
+    upload(world, ana, company)
+    ai.dates = [policy]
+    upload(world, ana, company, policy.quote, folder_id=folder, keep_both="true")
+    upload(world, eva, other, policy.quote)
+    ids = {}
+    for person, owner in ((ana, company), (eva, other)):
+        for row in seen(world, person, owner):
+            ids[row["title"]] = row["document_id"]
+            assert review(world, person, owner, row["id"]).status_code == 204
+    # Sin confirmar no va, aunque la vea quien la puede confirmar.
+    ai.dates = [proposal("La oferta vence el 02/02/2028.", date(2028, 2, 2), "Vence la oferta")]
+    upload(world, ana, company, ai.dates[0].quote, keep_both="true")
+    ai.file = WORD
+
+    def given(person: Person, company: Company, **body: object) -> list[tuple[str, str]]:
+        response = world.ask(person, company, **body)
+        assert (response.status_code, response.json()["file"] is not None) == (200, True)
+        texts = [fragment["content"] for fragment in ai.seen]
+        return [(due["title"], texts[due["fragment"] - 1]) for due in ai.due_dates]
+
+    lease, insurance = ("Vence el alquiler", END), (policy.title, policy.quote)
+    assert given(ana, company) == given(caro, company) == [lease, insurance]
+    assert given(dani, company) == [lease]
+    assert given(eva, other) == [insurance]
+    # Con documentos elegidos, solo los de esos.
+    assert given(ana, company, document_ids=[ids["Vence el alquiler"]]) == [lease]
 
 
 def test_who_joins_later_is_not_told_what_already_expired(

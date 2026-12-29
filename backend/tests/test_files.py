@@ -20,7 +20,7 @@ from app.files import (
 )
 from app.pdf import render_pdf
 from tests.conftest import AUTH_A, AUTH_B, COMPANY_A
-from tests.helpers import FakeAI
+from tests.helpers import FakeAI, FakeSupabase
 
 LABELS = {1: "Facturas.pdf, pág. 1", 2: "Facturas.pdf, pág. 2"}
 
@@ -255,6 +255,32 @@ def test_creates_a_pdf_when_asked(client: TestClient, ai: FakeAI) -> None:
     assert "Vence en marzo" in pdf_text(client.get(file["path"], headers=AUTH_A).content)
     word = client.get(f"{file['path']}?format=docx", headers=AUTH_A).content
     assert "Vence en marzo [1]" in [p.text for p in Document(BytesIO(word)).paragraphs]
+
+
+def test_receives_the_confirmed_dates_and_where_they_are(
+    client: TestClient, ai: FakeAI, db: FakeSupabase
+) -> None:
+    upload(client, "a.txt", "Factura 1")
+    upload(client, "b.txt", "El seguro vence\nel 01/03/2028. Se avisa 60 días antes.")
+    a, b = (document["id"] for document in db.tables["documents"])
+    dates = [
+        (b, "2028-03-01", "Vence el seguro", "El seguro vence el 01/03/2028.", "confirmed"),
+        (b, "2028-01-01", "Aviso", "Se avisa 60 días antes.", "confirmed"),
+        (b, "2028-04-01", "Sin confirmar", "Se avisa 60 días antes.", "proposed"),
+        (b, "2028-05-01", "Para revisar", "Se avisa 60 días antes.", "review"),
+        (a, "2028-06-01", "Ya no lo dice", "Vence el 01/06/2028.", "confirmed"),
+    ]
+    keys = ("document_id", "due_on", "title", "quote", "status")
+    db.tables["document_dates"] = [
+        {"company_id": COMPANY_A} | dict(zip(keys, row, strict=True)) for row in dates
+    ]
+    ai.file = excel([Row(cells=["1", "", "10"], sources=[2])])
+
+    ask_for_file(client)
+    assert ai.due_dates == [
+        {"date": "2028-01-01", "title": "Aviso", "document": "b.txt", "fragment": 2},
+        {"date": "2028-03-01", "title": "Vence el seguro", "document": "b.txt", "fragment": 2},
+    ]
 
 
 def test_no_file_when_nothing_is_cited(client: TestClient, ai: FakeAI) -> None:

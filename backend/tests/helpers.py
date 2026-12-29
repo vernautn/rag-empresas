@@ -327,6 +327,16 @@ class FakeSupabase:
         ][: params["p_match_count"]]
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=found))
 
+    def _rpc_visible_dates(self, company_id: str, user_id: str, today: str) -> list[dict]:
+        """Sin mirar carpetas ni quién confirma: eso se prueba con la base de verdad."""
+        names = {d["id"]: d["filename"] for d in self.tables["documents"] if d["status"] == "ready"}
+        found = [
+            row | {"filename": names[row["document_id"]]}
+            for row in self.tables["document_dates"]
+            if row["company_id"] == company_id and row["document_id"] in names
+        ]
+        return sorted(found, key=lambda row: str(row["due_on"]))
+
     def _rpc_visible_folders(self, company_id: str, user_id: str) -> list[dict]:
         roles = {
             m["user_id"]: m["role"]
@@ -740,6 +750,7 @@ class FakeAI:
         self.broken: Exception | None = None  # Falla después de escribir el texto.
         self.transcript = "Texto escaneado"
         self.seen: list[dict] = []
+        self.due_dates: list[dict] = []
         self.history: list[dict] | None = None
         self.embedded = self.answered = ""
 
@@ -801,10 +812,16 @@ class FakeAI:
             raise self.broken
 
     def build_file(
-        self, request: str, fragments: list[dict], _file_format: str
+        self,
+        request: str,
+        fragments: list[dict],
+        _file_format: str,
+        _today: date,
+        due_dates: list[dict],
     ) -> ExcelContent | WordContent:
         self.answered = request
         self.seen = fragments
+        self.due_dates = due_dates
         return self.file
 
     def _maybe_fail(self) -> None:

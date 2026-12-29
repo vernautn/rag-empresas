@@ -113,11 +113,18 @@ class SimulatedAI:
                     )
 
     def build_file(
-        self, request: str, fragments: Sequence[dict], file_format: FileFormat
+        self,
+        request: str,
+        fragments: Sequence[dict],
+        file_format: FileFormat,
+        today: date,
+        due_dates: Sequence[dict],
     ) -> ExcelContent | WordContent:
-        """Con todos los renglones de los documentos."""
+        """Con todos los renglones de los documentos y, si se los piden, los vencimientos."""
         texts = {"title": "Archivo simulado", "summary": f"{MARK} Armé el archivo."}
         lines = _lines(fragments)
+        if due_dates and "vencimiento" in request.lower():
+            lines = [(f"{due['date']} | {due['title']}", due["fragment"]) for due in due_dates]
         if file_format == "xlsx":
             rows = [Row(cells=line.split(" | "), sources=[number]) for line, number in lines]
             columns = [Column(name="Contenido", type="text", total=False)]

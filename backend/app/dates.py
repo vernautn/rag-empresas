@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path
 from pydantic import BaseModel, Field
+from supabase import Client
 
 from app.auth import AdminDep, Membership, MembershipDep, SupabaseDep, open_to_visitors
 from app.conversations import ShortText
@@ -96,6 +97,12 @@ def set_notice_days(body: NoticeDays, admin: AdminDep, supabase: SupabaseDep) ->
     supabase.table("companies").update({"notice_days": body.days}).eq(
         "id", admin.company_id
     ).execute()
+
+
+def confirmed_dates(supabase: Client, membership: Membership) -> list[dict]:
+    """Las que puede ver esa persona, por fecha."""
+    visible = supabase.rpc("visible_dates", _whose(membership)).execute().data
+    return [row for row in visible if row["status"] == "confirmed"]
 
 
 def _whose(membership: Membership) -> dict:
