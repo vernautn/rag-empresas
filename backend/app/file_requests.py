@@ -1,5 +1,6 @@
 """Arma un archivo leyendo los documentos completos, no solo los fragmentos más parecidos."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from supabase import Client
@@ -74,10 +75,15 @@ def _due_dates(supabase: Client, membership: Membership, fragments: list[dict]) 
 
     La IA sola se saltea algunos: los que hay que calcular no están escritos en ningún lado.
     """
+    read = defaultdict(list)
+    for fragment in fragments:
+        read[fragment["document_id"]].append(fragment)
+    # Cada uno se arma una sola vez: en uno largo tarda, y puede tener muchos vencimientos.
+    documents = {id: WholeDocument(id, own[0]["filename"], own) for id, own in read.items()}
     found = []
     for row in confirmed_dates(supabase, membership):
-        read = [f for f in fragments if f["document_id"] == row["document_id"]]
-        passage = WholeDocument(row["document_id"], row["filename"], read).find(row["quote"])
+        document = documents.get(row["document_id"])
+        passage = document and document.find(row["quote"])
         if passage:
             found.append(
                 {
