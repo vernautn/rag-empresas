@@ -498,7 +498,7 @@ Agregada el 28/12/2026: la app está en internet como proyecto personal, gratis 
   2. La API no arranca publicada si no sabe de dónde sacar la dirección del visitante.
 - [x] **T11.3 Configuración para Render y Vercel.** Probada con el tamaño del plan gratis (512 MB y un décimo de procesador): leer un documento usa hasta 355 MB y tarda cerca de un minuto, y despertarse, más de uno. La web avisa y espera.
 - [x] **T11.4 Publicarla.** El 28/12/2026 se pasó a `main`, y la base verdadera recibió la migración `20261228210000_demo.sql` y la demo: lo que había antes quedó igual. El 29/12/2026 se publicó la API en Render y la web en Vercel, y se probó como visitante. `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear: de 500 pedidos con direcciones inventadas pasaron 239 y frenó los otros 261.
-- [ ] **T11.5 Archivos con todos los vencimientos.** Al pedir un Excel, un Word o un PDF, la IA recibe también los vencimientos confirmados que puede ver esa persona, con el lugar del documento donde está cada uno. Antes los buscaba solo en los textos y se salteaba algunos, como los que hay que calcular. No cambia la base.
+- [x] **T11.5 Archivos con todos los vencimientos.** Al pedir un Excel, un Word o un PDF, la IA recibe también los vencimientos confirmados que puede ver esa persona, con el lugar del documento donde está cada uno. Antes los buscaba solo en los textos y se salteaba algunos, como los que hay que calcular. No cambia la base. Comprobado el 29/12/2026 en la demo publicada: el Excel trae los 10.
 
 Punta a punta:
 

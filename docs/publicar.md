@@ -85,6 +85,7 @@ Comprueba que nadie pueda saltear el tope de preguntas. Si no termina en "está 
 ## Qué esperar del plan gratis
 
 - **La API se duerme** si nadie la usa por 15 minutos, y puede tardar un par de minutos en despertar. La web avisa y espera sola. Antes de mostrarla en una entrevista, abrila un rato antes.
+- **Un cambio puede tardar en verse.** Si la API se duerme justo mientras Render publica, puede despertar con la versión anterior, aunque Render ya muestre la nueva como **Live**. Pasó el 29/12/2026. Se arregla sola: cuando se duerme de nuevo, despierta con la nueva.
 - **Supabase se pausa** si nadie la usa por una semana. Se despierta desde su panel, con **Restore project**. Antes de mandar tu CV, abrí la demo para comprobar que ande.
 - **La IA tiene un tope por día**, que comparten todos. La demo deja hacer 20 preguntas por persona y 150 en total por día. Se cambia en `backend/app/limits.py`.
 - **Google puede usar lo que se pregunta** para mejorar sus productos. La demo lo avisa. No cargues documentos verdaderos.
