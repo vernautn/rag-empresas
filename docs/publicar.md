@@ -13,7 +13,7 @@ Las claves se copian de tu computadora al panel de Render, y a ningún otro lado
 
 ## Antes de empezar
 
-Las tres cosas quedaron hechas el 28/12/2026: podés ir al paso 1. Están acá por si hay que repetirlo en otro proyecto.
+Todo esto quedó hecho el 29/12/2026: la web está en <https://rag-empresas.vercel.app> y la API en <https://rag-empresas-api.onrender.com>. Los pasos están acá por si hay que repetirlos.
 
 1. La migración `20261228210000_demo.sql` tiene que estar en la base verdadera.
 2. La demo tiene que estar cargada. Se carga desde tu computadora, **antes** de publicar la API. Desde `backend/`:
@@ -59,7 +59,7 @@ En el [panel de Supabase](https://supabase.com/dashboard), dentro del proyecto `
    ```
 
    Son públicas: las ve cualquiera que abra la web. Acá **no** va ninguna clave que diga `SECRET`, ni la de Gemini.
-5. **Deploy**. Al terminar, anotá la dirección, que termina en `.vercel.app`.
+5. **Create Project** y después **Deploy**, sin agregar ninguna integración. Al terminar, anotá la dirección, que termina en `.vercel.app`.
 
 ## Paso 4. Conectar las partes
 

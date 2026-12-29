@@ -487,7 +487,7 @@ Punta a punta:
 
 ## 11. Publicar la demo
 
-Agregada el 28/12/2026: la app va a estar en internet como proyecto personal, gratis y con datos inventados. Los pasos están en [docs/publicar.md](docs/publicar.md).
+Agregada el 28/12/2026: la app está en internet como proyecto personal, gratis y con datos inventados, en <https://rag-empresas.vercel.app>. Los pasos están en [docs/publicar.md](docs/publicar.md).
 
 - [x] **T11.1 Demo sin cuenta**
   1. Un botón entra a una empresa inventada, con ocho documentos ya leídos. Cada visitante tiene sus propios chats y no ve los de otros.
@@ -497,7 +497,7 @@ Agregada el 28/12/2026: la app va a estar en internet como proyecto personal, gr
   1. 240 pedidos por minuto para cada dirección, y en la demo 20 preguntas por día para cada una y 150 entre todos.
   2. La API no arranca publicada si no sabe de dónde sacar la dirección del visitante.
 - [x] **T11.3 Configuración para Render y Vercel.** Probada con el tamaño del plan gratis (512 MB y un décimo de procesador): leer un documento usa hasta 355 MB y tarda cerca de un minuto, y despertarse, más de uno. La web avisa y espera.
-- [ ] **T11.4 Publicarla.** El 28/12/2026 se pasó a `main`, y la base verdadera ya tiene la migración `20261228210000_demo.sql` y la demo cargada: lo que había antes quedó igual. Faltan los pasos de la guía. Al terminar, `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear.
+- [x] **T11.4 Publicarla.** El 28/12/2026 se pasó a `main`, y la base verdadera recibió la migración `20261228210000_demo.sql` y la demo: lo que había antes quedó igual. El 29/12/2026 se publicó la API en Render y la web en Vercel, y se probó como visitante. `python -m scripts.check_published` comprueba que el tope por visitante no se pueda saltear: de 500 pedidos con direcciones inventadas pasaron 239 y frenó los otros 261.
 
 Punta a punta:
 

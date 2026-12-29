@@ -4,6 +4,8 @@ Una empresa sube sus documentos y les hace preguntas. Cada respuesta muestra de 
 
 Es un proyecto personal, hecho para aprender y mostrar.
 
+**[Probar la demo](https://rag-empresas.vercel.app)**, sin crear una cuenta y con documentos inventados. Está en servidores gratuitos: si nadie la usó en los últimos minutos, la primera respuesta puede tardar un par de minutos.
+
 ![Una pregunta sobre un contrato, con la fuente abierta al costado](docs/capturas/pregunta.png)
 
 ## Qué hace
